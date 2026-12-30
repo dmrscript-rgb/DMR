@@ -1,11 +1,14 @@
 /**
  * DMR API Client (API-First Layer)
- * - Auto-uses PHP REST API at api/v1/index.php?route=... when served via HTTP (e.g. XAMPP / PHP server)
- * - Seamlessly falls back to an identical in-browser LocalStorage Mock API if opened via file:// or without PHP
+ * - Connects to Supabase Cloud Edge Function (PostgreSQL + Storage) by default
+ * - Falls back to local PHP REST API (api/v1/index.php) or in-browser LocalStorage Mock API when offline
+ * - Override backend manually via URL query: ?backend=supabase | ?backend=php | ?backend=mock
  */
 
 (function (global) {
   const STORAGE_KEY = "dmr_prototype_store_v1";
+  const SUPABASE_API_BASE = (global.DMR_SUPABASE_API_BASE || "https://qpfvkpbfqrkfghkawbhd.supabase.co/functions/v1/dmr-api").replace(/\/+$/, "");
+  const SUPABASE_PUBLISHABLE_KEY = global.DMR_SUPABASE_PUBLISHABLE_KEY || "sb_publishable_bhSHRo7oCXCOXBVmfUhisw_FSf2LZjK";
 
   const DEFAULT_SEED = {
     metadata_options: {
@@ -283,22 +286,53 @@
       if (this.mode !== "detecting") return this.mode;
       if (this._detectPromise) return this._detectPromise;
       this._detectPromise = (async () => {
+        const forced = new URLSearchParams(window.location.search).get("backend")?.toLowerCase() || "";
         let detected = "mock";
-        if (window.location.protocol !== "file:") {
+
+        const trySupabase = async () => {
+          if (!SUPABASE_API_BASE) return false;
+          try {
+            const res = await fetch(`${SUPABASE_API_BASE}/metadata/options`, {
+              headers: { Accept: "application/json", apikey: SUPABASE_PUBLISHABLE_KEY }
+            });
+            const ct = res.headers.get("content-type") || "";
+            return res.ok && ct.includes("application/json");
+          } catch (_) {
+            return false;
+          }
+        };
+
+        const tryPhp = async () => {
+          if (window.location.protocol === "file:") return false;
           try {
             const res = await fetch("api/v1/index.php?route=/metadata/options", {
               headers: { Accept: "application/json" }
             });
             const ct = res.headers.get("content-type") || "";
-            if (res.ok && ct.includes("application/json")) {
-              detected = "php";
-            }
+            return res.ok && ct.includes("application/json");
           } catch (_) {
+            return false;
+          }
+        };
+
+        if (forced === "mock") {
+          detected = "mock";
+        } else if (forced === "php") {
+          detected = (await tryPhp()) ? "php" : "mock";
+        } else if (forced === "supabase") {
+          detected = (await trySupabase()) ? "supabase" : "mock";
+        } else {
+          if (await trySupabase()) {
+            detected = "supabase";
+          } else if (await tryPhp()) {
+            detected = "php";
+          } else {
             detected = "mock";
           }
-          if (detected === "mock") {
-            await this._loadRemoteSeed();
-          }
+        }
+
+        if (detected === "mock" && window.location.protocol !== "file:") {
+          await this._loadRemoteSeed();
         }
         this.mode = detected;
         return this.mode;
@@ -350,7 +384,33 @@
       let status = 200;
       let payload = null;
 
-      if (this.mode === "php") {
+      if (this.mode === "supabase") {
+        const upperMethod = String(method || "GET").toUpperCase();
+        const url = `${SUPABASE_API_BASE}${route}${qs ? `?${qs}` : ""}`;
+        const headers = {
+          Accept: "application/json",
+          apikey: SUPABASE_PUBLISHABLE_KEY
+        };
+        if (this.token) {
+          headers["Authorization"] = `Bearer ${this.token}`;
+          headers["X-Auth-Token"] = this.token;
+        }
+        const opts = { method: upperMethod, headers };
+        if (body !== null) {
+          headers["Content-Type"] = "application/json; charset=utf-8";
+          opts.body = JSON.stringify(body);
+        }
+        const res = await fetch(url, opts);
+        status = res.status;
+        if (status !== 204) {
+          const text = await res.text();
+          try {
+            payload = text ? JSON.parse(text) : null;
+          } catch (_) {
+            payload = { error: { message: `เซิร์ฟเวอร์ Supabase ตอบกลับไม่ใช่ JSON (HTTP ${status})` } };
+          }
+        }
+      } else if (this.mode === "php") {
         const upperMethod = String(method || "GET").toUpperCase();
         const needsOverride = ["PUT", "PATCH", "DELETE"].includes(upperMethod);
         const fetchMethod = needsOverride ? "POST" : upperMethod;
@@ -412,14 +472,20 @@
       const started = performance.now();
       const displayRoute = `/api/v1${route}`;
 
-      if (this.mode !== "php") {
-        const err = new Error("การอัปโหลดไฟล์ภาพต้องเปิดใช้งานผ่านเว็บเซิร์ฟเวอร์ XAMPP (เช่น http://localhost/DMR)");
+      if (this.mode !== "php" && this.mode !== "supabase") {
+        const err = new Error("การอัปโหลดไฟล์ภาพต้องเชื่อมต่อ Supabase Cloud หรือเว็บเซิร์ฟเวอร์ PHP");
         err.status = 400;
         throw err;
       }
 
-      const url = `api/v1/index.php?route=${encodeURIComponent(route)}`;
+      const url =
+        this.mode === "supabase"
+          ? `${SUPABASE_API_BASE}${route}`
+          : `api/v1/index.php?route=${encodeURIComponent(route)}`;
       const headers = { Accept: "application/json" };
+      if (this.mode === "supabase") {
+        headers["apikey"] = SUPABASE_PUBLISHABLE_KEY;
+      }
       if (this.token) {
         headers["Authorization"] = `Bearer ${this.token}`;
         headers["X-Auth-Token"] = this.token;

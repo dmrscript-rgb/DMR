@@ -403,6 +403,12 @@
   function updateApiModePill() {
     const pill = document.getElementById("apiModePill");
     if (!pill) return;
+    if (api.mode === "supabase") {
+      pill.textContent = "Supabase Cloud • LIVE";
+      pill.classList.add("is-live");
+      pill.title = "กำลังเชื่อมต่อฐานข้อมูลกลาง Supabase (PostgreSQL + Storage) ใช้งานร่วมกันได้ทุกเครื่อง";
+      return;
+    }
     if (api.mode === "mock") {
       pill.textContent = "Mock REST API";
       pill.classList.remove("is-live");
@@ -466,6 +472,16 @@
     }
     if (hint) hint.classList.add("hidden");
     if (form) form.classList.remove("hidden");
+
+    if (api.mode === "supabase") {
+      const box = document.getElementById("integrationTestResult");
+      if (box) {
+        box.className = "alert alert-success";
+        box.textContent = "เชื่อมต่อฐานข้อมูลกลาง Supabase (PostgreSQL + Storage) เรียบร้อยแล้ว ข้อมูลเอกสาร หน้าปริวรรต และภาพต้นฉบับทั้งหมดบันทึกและแชร์ร่วมกันทุกเครื่องแบบเรียลไทม์";
+      }
+      if (form) form.classList.add("hidden");
+      return;
+    }
 
     if (api.mode === "mock") {
       const box = document.getElementById("integrationTestResult");
@@ -1833,13 +1849,14 @@
       .map((f) => `<option value="${esc(f.id)}" ${selectedFont === f.id ? "selected" : ""}>${esc(f.label)}</option>`)
       .join("");
 
+    const shortImgLabel = (fp) => (/^https?:\/\//i.test(fp) ? decodeURIComponent(fp.split("/").pop() || fp) : fp);
     const imageOptions =
       `<option value="">-- ไม่ผูกภาพต้นฉบับ --</option>` +
       availableImages
-        .map((fp) => `<option value="${esc(fp)}" ${currentImageUrl === fp ? "selected" : ""}>${esc(fp)}</option>`)
+        .map((fp) => `<option value="${esc(fp)}" ${currentImageUrl === fp ? "selected" : ""}>${esc(shortImgLabel(fp))}</option>`)
         .join("") +
       (currentImageUrl && !availableImages.includes(currentImageUrl)
-        ? `<option value="${esc(currentImageUrl)}" selected>${esc(currentImageUrl)}</option>`
+        ? `<option value="${esc(currentImageUrl)}" selected>${esc(shortImgLabel(currentImageUrl))}</option>`
         : "");
 
     const paletteHtml = SPECIAL_CHARS.map(
