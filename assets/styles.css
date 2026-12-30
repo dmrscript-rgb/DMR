@@ -146,7 +146,8 @@ body.detail-wide-mode .topbar-inner {
 }
 
 body.detail-wide-mode .image-viewport img {
-  max-width: none;
+  max-width: 100%;
+  max-height: 100%;
 }
 
 .topbar-inner {
@@ -1340,19 +1341,19 @@ body.detail-wide-mode .image-viewport img {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.3rem;
   flex-wrap: wrap;
-  padding: 0.45rem 0.75rem;
+  padding: 0.28rem 0.55rem;
   background: #2b2320;
   color: #f3ece2;
-  font-size: 0.82rem;
+  font-size: 0.74rem;
   border-bottom: 1px solid #443832;
 }
 
 .image-viewer-controls {
   display: flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.2rem;
   flex-wrap: wrap;
 }
 
@@ -1360,9 +1361,10 @@ body.detail-wide-mode .image-viewport img {
   background: #3d322e;
   color: #f8f4ed;
   border: 1px solid #5c4c45;
-  border-radius: 5px;
-  padding: 0.18rem 0.5rem;
-  font-size: 0.8rem;
+  border-radius: 4px;
+  padding: 0.1rem 0.36rem;
+  font-size: 0.7rem;
+  line-height: 1.3;
   font-family: inherit;
   cursor: pointer;
   text-decoration: none;
@@ -1380,39 +1382,50 @@ body.detail-wide-mode .image-viewport img {
 }
 
 .image-viewport {
-  height: clamp(290px, 42vh, 560px);
-  min-height: 180px;
-  max-height: 85vh;
+  height: clamp(160px, 24vh, 235px);
+  min-height: 110px;
+  max-height: 75vh;
   resize: vertical;
-  overflow: auto;
+  overflow: hidden;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  padding: 0.65rem;
+  justify-content: center;
+  padding: 0.35rem;
   background: radial-gradient(circle at center, #2d2623 0%, #171311 100%);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.image-viewport.is-dragging {
+  cursor: grabbing;
 }
 
 .image-viewport.is-tall {
-  height: 66vh;
+  height: 46vh;
 }
 
 .image-viewport img {
   display: block;
-  margin: 0 auto;
-  max-width: none;
-  flex-shrink: 0;
-  border-radius: 4px;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
-  transform-origin: center center;
-  transition: width 0.12s ease, transform 0.15s ease;
-}
-
-.image-viewport img.is-zoomed {
   margin: 0;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  flex-shrink: 0;
+  border-radius: 3px;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.45);
+  transform-origin: center center;
+  will-change: transform;
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
 }
 
 .zoom-range-slider {
-  width: 96px;
+  width: 68px;
+  height: 14px;
   accent-color: #f5c24c;
   cursor: pointer;
 }

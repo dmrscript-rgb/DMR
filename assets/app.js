@@ -138,6 +138,8 @@
     editorFootnotes: [],
     showHighlights: true,
     imageZoom: 100,
+    imagePanX: 0,
+    imagePanY: 0,
     imageTall: false,
     imageRotate: 0,
     activeSearchQuery: "",
@@ -1615,7 +1617,7 @@
     return `
       <div class="image-viewer-pane ${state.pinImageTop ? "is-pinned" : ""}" id="imageViewerPane">
         <div class="image-viewer-bar">
-          <span><strong>ภาพใบลาน:</strong> <code>${esc(fileName)}</code> <span style="opacity:0.75;font-size:0.74rem;">(ลากขอบกรอบสีทอง 4 ด้านเพื่อยืด–หดให้พอดีตัวอักษร)</span></span>
+          <span><strong>ใบลาน:</strong> <code>${esc(fileName)}</code> <span style="opacity:0.72;font-size:0.68rem;">(ลูกกลิ้งเมาส์ซูม • คลิกลากเลื่อน • ดับเบิลคลิกรีเซ็ต)</span></span>
           <div class="image-viewer-controls">
             <button type="button" class="viewer-btn ${state.showLineGuide ? "active" : ""}" id="btnToggleGuide" title="เปิด/ปิดเส้นนำบรรทัดบนภาพ">เส้นบรรทัด</button>
             <button type="button" class="viewer-btn ${state.spotlightMask ? "active" : ""}" id="btnToggleSpotlight" title="หรี่แสงนอกกรอบเพื่อโฟกัสเฉพาะบรรทัดนี้">โฟกัสมืดรอบนอก</button>
@@ -1627,9 +1629,9 @@
             <span style="opacity:0.4;">|</span>
             <button type="button" class="viewer-btn" id="btnImgZoomOut" title="ซูมออก">−</button>
             <input type="range" id="imgZoomSlider" class="zoom-range-slider" min="50" max="800" step="10" value="${state.imageZoom}" title="เลื่อนซูมภาพ 50% – 800%" />
-            <span id="imgZoomLabel" style="min-width:44px;text-align:center;font-weight:700;">${state.imageZoom}%</span>
+            <span id="imgZoomLabel" style="min-width:34px;text-align:center;font-weight:700;font-size:0.7rem;">${state.imageZoom}%</span>
             <button type="button" class="viewer-btn" id="btnImgZoomIn" title="ซูมเข้า (สูงสุด 800%)">+</button>
-            <button type="button" class="viewer-btn" data-zoom-preset="100" title="ขนาด 100%">100%</button>
+            <button type="button" class="viewer-btn" data-zoom-preset="100" title="ขนาดพอดีกรอบ 100%">100%</button>
             <button type="button" class="viewer-btn" data-zoom-preset="250" title="ขยาย 250%">250%</button>
             <button type="button" class="viewer-btn" data-zoom-preset="400" title="ขยาย 400%">400%</button>
             <button type="button" class="viewer-btn" data-zoom-preset="600" title="ขยาย 600%">600%</button>
@@ -1640,13 +1642,13 @@
           </div>
         </div>
         <div class="image-viewport-wrap" id="imageViewportWrap">
-          <div class="image-viewport ${state.imageTall ? "is-tall" : ""}" id="imageViewportEl">
+          <div class="image-viewport ${state.imageTall ? "is-tall" : ""}" id="imageViewportEl" title="หมุนลูกกลิ้งเมาส์เพื่อซูมเข้า-ออก • คลิกค้างเพื่อลากเลื่อนภาพ • ดับเบิลคลิกเพื่อรีเซ็ต 100%">
             <img
               id="manuscriptImageEl"
               src="${esc(imageUrl)}"
               alt="${esc(fileName)}"
-              class="${state.imageZoom > 100 ? "is-zoomed" : ""}"
-              style="width:${state.imageZoom}%;transform:rotate(${state.imageRotate}deg);"
+              draggable="false"
+              style="transform:translate(${state.imagePanX}px, ${state.imagePanY}px) scale(${state.imageZoom / 100}) rotate(${state.imageRotate}deg);"
             />
           </div>
           <div class="line-guide-overlay ${state.showLineGuide ? "" : "hidden"} ${state.spotlightMask ? "" : "no-dim"}" id="lineGuideOverlay">
@@ -1668,6 +1670,7 @@
   }
 
   function bindGuideDrag() {
+    bindImagePan();
     const band = document.getElementById("guideBandEl");
     const wrap = document.getElementById("imageViewportWrap");
     if (!band || !wrap) return;
@@ -1714,15 +1717,58 @@
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
     });
+
+    bindImagePan();
+  }
+
+  function bindImagePan() {
+    const vp = document.getElementById("imageViewportEl");
+    if (!vp || vp.dataset.panBound === "1") return;
+    vp.dataset.panBound = "1";
+
+    vp.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest("#guideBandEl") || e.target.closest(".guide-resize")) return;
+      // Ignore bottom-right CSS resize handle corner (16x16px)
+      const rect = vp.getBoundingClientRect();
+      if (rect.right - e.clientX <= 16 && rect.bottom - e.clientY <= 16) return;
+
+      e.preventDefault();
+      vp.classList.add("is-dragging");
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const initPanX = state.imagePanX;
+      const initPanY = state.imagePanY;
+
+      const onMove = (ev) => {
+        state.imagePanX = Math.round(initPanX + (ev.clientX - startX));
+        state.imagePanY = Math.round(initPanY + (ev.clientY - startY));
+        applyImageZoomDOM();
+      };
+      const onUp = () => {
+        vp.classList.remove("is-dragging");
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    });
+
+    vp.addEventListener("dblclick", (e) => {
+      if (e.target.closest("#guideBandEl") || e.target.closest(".guide-resize")) return;
+      state.imageZoom = 100;
+      state.imagePanX = 0;
+      state.imagePanY = 0;
+      applyImageZoomDOM();
+    });
   }
 
   function applyImageZoomDOM() {
     state.imageZoom = Math.max(50, Math.min(800, Math.round(state.imageZoom)));
+    const scale = state.imageZoom / 100;
     const imgEl = document.getElementById("manuscriptImageEl");
     if (imgEl) {
-      imgEl.style.width = `${state.imageZoom}%`;
-      imgEl.style.transform = `rotate(${state.imageRotate}deg)`;
-      imgEl.classList.toggle("is-zoomed", state.imageZoom > 100);
+      imgEl.style.transform = `translate(${state.imagePanX}px, ${state.imagePanY}px) scale(${scale}) rotate(${state.imageRotate}deg)`;
     }
     const zoomLabel = document.getElementById("imgZoomLabel");
     if (zoomLabel) zoomLabel.textContent = `${state.imageZoom}%`;
@@ -4058,7 +4104,11 @@
       const zoomPresetBtn = e.target.closest("button[data-zoom-preset]");
       if (zoomPresetBtn) {
         state.imageZoom = Number(zoomPresetBtn.dataset.zoomPreset) || 100;
-        if (state.imageZoom === 100) state.imageRotate = 0;
+        if (state.imageZoom === 100) {
+          state.imageRotate = 0;
+          state.imagePanX = 0;
+          state.imagePanY = 0;
+        }
         applyImageZoomDOM();
         return;
       }
@@ -4067,8 +4117,12 @@
         const step = state.imageZoom >= 200 ? 50 : 25;
         if (e.target.id === "btnImgZoomOut") state.imageZoom = Math.max(50, state.imageZoom - step);
         else if (e.target.id === "btnImgZoomIn") state.imageZoom = Math.min(800, state.imageZoom + step);
-        else if (e.target.id === "btnImgReset") { state.imageZoom = 100; state.imageRotate = 0; }
-        else if (e.target.id === "btnImgRotate") state.imageRotate = (state.imageRotate + 90) % 360;
+        else if (e.target.id === "btnImgReset") {
+          state.imageZoom = 100;
+          state.imagePanX = 0;
+          state.imagePanY = 0;
+          state.imageRotate = 0;
+        } else if (e.target.id === "btnImgRotate") state.imageRotate = (state.imageRotate + 90) % 360;
         applyImageZoomDOM();
         return;
       }
@@ -4122,6 +4176,9 @@
       if (pageSel && !pageSel.disabled) {
         state.isCreatingNewPage = false;
         state.activePageId = pageSel.dataset.selectPage;
+        state.imageZoom = 100;
+        state.imagePanX = 0;
+        state.imagePanY = 0;
         if (document.activeElement && typeof document.activeElement.blur === "function") {
           document.activeElement.blur();
         }
@@ -4248,12 +4305,30 @@
       }
     });
 
-    // Ctrl + Mouse Wheel smooth zoom inside palm-leaf viewer (50% - 800%)
+    // Direct Mouse Wheel smooth zoom-at-cursor inside palm-leaf viewer (50% - 800%, no Ctrl required)
     document.getElementById("view-detail").addEventListener("wheel", (e) => {
-      if (!e.ctrlKey || !e.target.closest("#imageViewportWrap")) return;
+      const wrap = e.target.closest("#imageViewportWrap");
+      if (!wrap) return;
       e.preventDefault();
-      const delta = e.deltaY < 0 ? 30 : -30;
-      state.imageZoom = Math.max(50, Math.min(800, state.imageZoom + delta));
+      const vp = document.getElementById("imageViewportEl");
+      const oldZoom = state.imageZoom || 100;
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      const nextZoom = Math.max(50, Math.min(800, Math.round(oldZoom * factor)));
+      if (nextZoom === oldZoom) return;
+
+      if (vp) {
+        const rect = vp.getBoundingClientRect();
+        const mx = e.clientX - (rect.left + rect.width / 2);
+        const my = e.clientY - (rect.top + rect.height / 2);
+        const ratio = nextZoom / oldZoom;
+        state.imagePanX = Math.round(mx - (mx - state.imagePanX) * ratio);
+        state.imagePanY = Math.round(my - (my - state.imagePanY) * ratio);
+      }
+      if (nextZoom <= 100 && oldZoom > 100) {
+        state.imagePanX = 0;
+        state.imagePanY = 0;
+      }
+      state.imageZoom = nextZoom;
       applyImageZoomDOM();
     }, { passive: false });
 
