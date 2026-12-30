@@ -4,13 +4,16 @@ data/*
 !data/.htaccess
 !data/config.example.json
 
-# Uploaded real manuscript scans (keep folder structure only)
+# Uploaded real manuscript scans (keep folder structure + MS-TH01-001-01)
 ms/*
 !ms/.gitkeep
+!ms/MS-TH01-001-01/
+!ms/MS-TH01-001-01/**
 
-# Temporary local downloads and tunnel notes
+# Temporary local downloads, deployment archives, and tunnel notes
 drive-download-*/
 *.tryclou*.txt
+*.zip
 *.log
 *.tmp
 .DS_Store

@@ -167,10 +167,41 @@
 
   const MOCK_MEDIA_FOLDERS = [
     {
-      folder: "ms/JK",
-      name: "JK",
-      count: 3,
-      files: ["ms/JK/JK-01.jpg", "ms/JK/JK-02.jpg", "ms/JK/JK-03.jpg"]
+      folder: "ms/MS-TH01-001-01",
+      name: "MS-TH01-001-01",
+      count: 30,
+      files: [
+        "ms/MS-TH01-001-01/TH_05_01_225_00_010-2.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_010.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_011-2.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_011.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_012-2.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_012.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_013-2.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_013.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_014-2.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_014.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_015-2.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_015.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_016-2.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_016.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_017-2.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_017.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_018-2.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_018.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_019-2.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_019.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_020.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_021.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_022.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_023.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_024.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_025.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_026.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_027.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_028.png",
+        "ms/MS-TH01-001-01/TH_05_01_225_00_029.png"
+      ]
     }
   ];
 
@@ -181,6 +212,8 @@
       this.currentUser = { id: null, username: "guest", full_name: "บุคคลทั่วไป", role: "guest", level: 0 };
       this.token = this._readToken();
       this.mode = "detecting"; // "php" | "mock"
+      this._detectPromise = null;
+      this.remoteSeed = null;
       this.apiLogs = [];
       this.listeners = [];
     }
@@ -247,24 +280,54 @@
     }
 
     async detectMode() {
-      if (window.location.protocol === "file:") {
-        this.mode = "mock";
+      if (this.mode !== "detecting") return this.mode;
+      if (this._detectPromise) return this._detectPromise;
+      this._detectPromise = (async () => {
+        let detected = "mock";
+        if (window.location.protocol !== "file:") {
+          try {
+            const res = await fetch("api/v1/index.php?route=/metadata/options", {
+              headers: { Accept: "application/json" }
+            });
+            const ct = res.headers.get("content-type") || "";
+            if (res.ok && ct.includes("application/json")) {
+              detected = "php";
+            }
+          } catch (_) {
+            detected = "mock";
+          }
+          if (detected === "mock") {
+            await this._loadRemoteSeed();
+          }
+        }
+        this.mode = detected;
         return this.mode;
-      }
+      })();
+      return this._detectPromise;
+    }
+
+    async _loadRemoteSeed() {
+      if (this.remoteSeed) return this.remoteSeed;
       try {
-        const res = await fetch("api/v1/index.php?route=/metadata/options", {
+        const res = await fetch("samples/sample_data.json", {
           headers: { Accept: "application/json" }
         });
-        const ct = res.headers.get("content-type") || "";
-        if (res.ok && ct.includes("application/json")) {
-          this.mode = "php";
-        } else {
-          this.mode = "mock";
+        if (res.ok) {
+          const data = await res.json();
+          if (data && Array.isArray(data.documents)) {
+            this.remoteSeed = data;
+          }
         }
-      } catch (_) {
-        this.mode = "mock";
-      }
-      return this.mode;
+      } catch (_) {}
+      return this.remoteSeed;
+    }
+
+    _normalizeImageUrl(rawValue) {
+      const raw = String(rawValue || "").trim();
+      if (!raw) return null;
+      if (/^https?:\/\//i.test(raw)) return raw;
+      const clean = raw.replace(/\\/g, "/").replace(/^\/+/, "");
+      return clean.startsWith("ms/") && !clean.includes("..") ? clean : null;
     }
 
     async request(method, route, { query = null, body = null } = {}) {
@@ -393,12 +456,59 @@
     }
 
     // --- In-Browser Mock API (mirrors api/v1/index.php behavior 1:1) ---
+    _buildFreshSeed() {
+      const base = JSON.parse(JSON.stringify(DEFAULT_SEED));
+      if (this.remoteSeed) {
+        if (this.remoteSeed.metadata_options) {
+          base.metadata_options = JSON.parse(JSON.stringify(this.remoteSeed.metadata_options));
+        }
+        if (Array.isArray(this.remoteSeed.documents) && this.remoteSeed.documents.length) {
+          base.documents = JSON.parse(JSON.stringify(this.remoteSeed.documents));
+        }
+      }
+      let maxDocId = base.next_doc_id ? base.next_doc_id - 1 : 1002;
+      let maxPageId = base.next_page_id ? base.next_page_id - 1 : 5003;
+      for (const d of base.documents || []) {
+        if (d && !isNaN(Number(d.id))) maxDocId = Math.max(maxDocId, Number(d.id));
+        for (const p of d.pages || []) {
+          if (p && !isNaN(Number(p.id))) maxPageId = Math.max(maxPageId, Number(p.id));
+        }
+      }
+      base.next_doc_id = maxDocId + 1;
+      base.next_page_id = maxPageId + 1;
+      return base;
+    }
+
     _loadStore() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) return JSON.parse(raw);
+        if (raw) {
+          const store = JSON.parse(raw);
+          if (this.remoteSeed && Array.isArray(this.remoteSeed.documents)) {
+            let changed = false;
+            const existingCodes = new Set((store.documents || []).map((d) => String(d.document_code || "").toLowerCase()));
+            for (const seedDoc of this.remoteSeed.documents) {
+              if (!seedDoc || !seedDoc.document_code || !seedDoc.image_folder) continue;
+              if (!existingCodes.has(String(seedDoc.document_code).toLowerCase())) {
+                const clone = JSON.parse(JSON.stringify(seedDoc));
+                store.documents.push(clone);
+                if (!isNaN(Number(clone.id))) {
+                  store.next_doc_id = Math.max(Number(store.next_doc_id || 1003), Number(clone.id) + 1);
+                }
+                for (const p of clone.pages || []) {
+                  if (p && !isNaN(Number(p.id))) {
+                    store.next_page_id = Math.max(Number(store.next_page_id || 5004), Number(p.id) + 1);
+                  }
+                }
+                changed = true;
+              }
+            }
+            if (changed) this._saveStore(store);
+          }
+          return store;
+        }
       } catch (_) {}
-      const fresh = JSON.parse(JSON.stringify(DEFAULT_SEED));
+      const fresh = this._buildFreshSeed();
       this._saveStore(fresh);
       return fresh;
     }
@@ -871,8 +981,7 @@
           if (deny) return deny;
           const label = String(body.original_page_label || "").trim();
           const norm = String(body.normalized_text || "").trim();
-          const rawImg = String(body.image_url || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
-          const imageUrl = rawImg.startsWith("ms/") && !rawImg.includes("..") ? rawImg : null;
+          const imageUrl = this._normalizeImageUrl(body.image_url);
           const status = ["not_started", "in_progress", "pending_review"].includes(body.status)
             ? body.status
             : (!norm && imageUrl ? "not_started" : "in_progress");
@@ -1018,8 +1127,7 @@
               if (f === "page_order") {
                 foundPage[f] = Number(body[f]);
               } else if (f === "image_url") {
-                const raw = String(body[f] || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
-                foundPage[f] = raw.startsWith("ms/") && !raw.includes("..") ? raw : null;
+                foundPage[f] = this._normalizeImageUrl(body[f]);
               } else if (f === "normalized_text") {
                 foundPage[f] = String(body[f] || "").trim();
               } else {

@@ -314,9 +314,22 @@ function loadStore(string $storeFile, string $seedFile): array {
         $seed = file_exists($seedFile)
             ? json_decode(file_get_contents($seedFile), true)
             : ['metadata_options' => [], 'documents' => []];
+        $seedDocs = $seed['documents'] ?? [];
+        $maxDocId = 1002;
+        $maxPageId = 5003;
+        foreach ($seedDocs as $d) {
+            if (isset($d['id']) && is_numeric($d['id'])) {
+                $maxDocId = max($maxDocId, (int)$d['id']);
+            }
+            foreach (($d['pages'] ?? []) as $p) {
+                if (isset($p['id']) && is_numeric($p['id'])) {
+                    $maxPageId = max($maxPageId, (int)$p['id']);
+                }
+            }
+        }
         $store = [
             'metadata_options' => $seed['metadata_options'] ?? [],
-            'documents' => $seed['documents'] ?? [],
+            'documents' => $seedDocs,
             'users' => defaultUsers(),
             'revisions' => [],
             'audit_logs' => [
@@ -331,8 +344,8 @@ function loadStore(string $storeFile, string $seedFile): array {
                     'created_at' => date('c')
                 ]
             ],
-            'next_doc_id' => 1003,
-            'next_page_id' => 5004,
+            'next_doc_id' => $maxDocId + 1,
+            'next_page_id' => $maxPageId + 1,
             'next_user_id' => 4
         ];
         file_put_contents($storeFile, json_encode($store, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
