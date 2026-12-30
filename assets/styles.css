@@ -1871,6 +1871,96 @@ mark.fmt-bold strong {
   min-width: 0;
 }
 
+/* Local Script / Lanna Tai Tham Diplomatic Panel */
+.local-script-panel {
+  margin-top: 0.85rem;
+  margin-bottom: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  background: #f9f6ee;
+  border: 1px solid #dfd2b5;
+  border-left: 4px solid var(--crimson);
+  border-radius: 8px;
+}
+
+.local-script-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.45rem;
+}
+
+.local-script-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.lanna-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.24rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  background: #fffdf8;
+  border: 1px dashed #d8c8a6;
+  border-radius: 6px;
+}
+
+.lanna-char-btn {
+  background: #fff;
+  border: 1px solid #d7be88;
+  border-radius: 4px;
+  padding: 0.1rem 0.42rem;
+  min-width: 28px;
+  font-size: 1.05rem;
+  line-height: 1.5;
+  cursor: pointer;
+  font-family: "Noto Sans Tai Tham", "Sarabun", sans-serif;
+}
+
+.lanna-char-btn:hover {
+  background: var(--crimson);
+  color: #fff;
+  border-color: var(--crimson);
+}
+
+.local-script-textarea {
+  width: 100%;
+  min-height: 112px;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #d4c4a2;
+  border-radius: 7px;
+  background: #fff;
+  font-family: "Noto Sans Tai Tham", "Noto Serif Thai", "Sarabun", sans-serif;
+  font-size: 1.32rem;
+  line-height: 2.15;
+  color: var(--ink);
+  resize: vertical;
+}
+
+.local-script-textarea:focus {
+  outline: none;
+  border-color: var(--crimson);
+  box-shadow: 0 0 0 3px rgba(122, 31, 43, 0.1);
+}
+
+.text-block-local-script {
+  background: #fdfaf2;
+  border-color: #dfd1b0;
+  border-left: 4px solid var(--crimson);
+  margin-bottom: 0.85rem;
+}
+
+.local-script-reader-line {
+  font-family: "Noto Sans Tai Tham", "Noto Serif Thai", "Sarabun", sans-serif;
+  line-height: 2.15;
+  letter-spacing: 0.01em;
+}
+
 .trans-line-actions {
   display: flex;
   align-items: center;

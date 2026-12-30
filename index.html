@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Tai+Tham:wght@400;600&family=Noto+Serif+Khmer:wght@400;600&family=Noto+Serif+Thai:wght@400;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="assets/styles.css?v=20261217f" />
+  <link rel="stylesheet" href="assets/styles.css?v=20261230c" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -743,6 +743,10 @@
           <span><strong>ขึ้นหน้าใหม่ทุกหน้าใบลาน</strong> (1 หน้าต้นฉบับ = 1 หน้ากระดาษ อ่านบรรยายง่าย)</span>
         </label>
         <label class="duty-check-item">
+          <input type="checkbox" id="exp_include_diplomatic" checked />
+          <span><strong>รวมอักษรพื้นถิ่นตามใบลาน (เช่น อักษรธรรมล้านนา)</strong> แสดงคู่กับคำปริวรรต</span>
+        </label>
+        <label class="duty-check-item">
           <input type="checkbox" id="exp_include_highlights" checked />
           <span><strong>คงสีไฮไลท์ในข้อความปริวรรต</strong> (เหมือนที่ทำไฮไลท์ไว้ในระบบ)</span>
         </label>
@@ -761,7 +765,8 @@
     </div>
   </div>
 
-  <script src="assets/api-client.js?v=20261217f"></script>
-  <script src="assets/app.js?v=20261217f"></script>
+  <script src="assets/lanna-translit.js?v=20261230c"></script>
+  <script src="assets/api-client.js?v=20261230c"></script>
+  <script src="assets/app.js?v=20261230c"></script>
 </body>
 </html>

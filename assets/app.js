@@ -122,6 +122,10 @@
     editorBoxTall: false,
     showDiplomatic: true,
     showNotes: true,
+    showLocalScript: true,
+    readerPreviewLocal: false,
+    localScriptMode: "auto",
+    editorDiplomaticText: "",
     showImagePane: true,
     pinImageTop: true,
     topbarAutoHide: false,
@@ -1503,6 +1507,7 @@
     const rawText = page ? (page.normalized_text || page.diplomatic_text || "") : "";
     const lines = rawText ? rawText.split(/\r?\n/) : [""];
     state.editorLines = lines.length ? lines : [""];
+    state.editorDiplomaticText = page ? (page.diplomatic_text || "") : "";
     const savedGuides = page && Array.isArray(page.line_guides) ? page.line_guides : [];
     const savedHighlights = page && Array.isArray(page.line_highlights) ? page.line_highlights : [];
     state.lineGuides = state.editorLines.map((_, i) => {
@@ -1843,6 +1848,43 @@
          </div>`
       : `<div class="empty-state" style="padding:1.25rem;">ยังไม่มีข้อความปริวรรตในหน้านี้${isStaff() ? ` — กดแท็บ <strong>แก้ไข / บันทึกปริวรรต</strong> เพื่อเริ่มพิมพ์เทียบกับภาพใบลาน` : ""}</div>`;
 
+    const localScriptText = String(page.diplomatic_text || "").trim();
+    const previewLannaText =
+      !localScriptText && state.readerPreviewLocal && hasText && window.DmrLocalScript
+        ? window.DmrLocalScript.toLanna(state.editorLines.join("\n"), { mode: state.localScriptMode })
+        : "";
+    const displayLocalText = localScriptText || previewLannaText;
+    const localScriptBlockHtml = state.showLocalScript
+      ? displayLocalText
+        ? `<div class="text-block text-block-local-script">
+             <div class="text-block-label">
+               <span>อักษรพื้นถิ่นตามใบลาน (${esc(state.activeDoc?.script_type || "อักษรธรรมล้านนา")})${!localScriptText ? " — ตัวอย่างแปลงอัตโนมัติ" : ""}</span>
+               ${
+                 !localScriptText
+                   ? `<button type="button" class="btn btn-outline btn-sm" id="btnTogglePreviewLocal">ซ่อนตัวอย่าง</button>`
+                   : `<span class="muted">บันทึกไว้ในฐานข้อมูลแล้ว</span>`
+               }
+             </div>
+             <div class="reader-lines-wrap ${state.focusLineMode ? "focus-mode" : ""}">
+               ${displayLocalText
+                 .split(/\r?\n/)
+                 .map(
+                   (lLine, i) => `
+                   <div class="reader-line-row ${i === state.activeLineIndex ? "is-active" : ""}" data-line-idx="${i}">
+                     <span class="line-num-pill">บ.${i + 1}</span>
+                     <div class="manuscript-text local-script-reader-line" style="font-size:${Math.round(state.readerFontSize * 1.15)}px;">${esc(lLine || " ")}</div>
+                   </div>`
+                 )
+                 .join("")}
+             </div>
+           </div>`
+        : hasText && window.DmrLocalScript
+        ? `<div style="margin-bottom:0.65rem;display:flex;justify-content:flex-end;">
+             <button type="button" class="btn btn-outline btn-sm" id="btnTogglePreviewLocal">✨ แสดงตัวอย่างอักษรธรรมล้านนา (แปลงจากคำปริวรรต)</button>
+           </div>`
+        : ""
+      : "";
+
     const readerBodyHtml = `
       <div>
         ${
@@ -1850,6 +1892,8 @@
             ? `<div class="alert alert-warning"><strong>ความเห็นผู้ตรวจทาน (ส่งกลับแก้ไข):</strong> ${esc(page.review_comment)}</div>`
             : ""
         }
+
+        ${localScriptBlockHtml}
 
         <div class="text-block">
           <div class="text-block-label">
@@ -1898,6 +1942,7 @@
         </div>
         <div class="toolbar-group">
           ${hasImg ? `<label class="muted" style="cursor:pointer;"><input type="checkbox" id="chkShowImage" ${state.showImagePane ? "checked" : ""}/> ภาพใบลาน</label>` : ""}
+          <label class="muted" style="cursor:pointer;"><input type="checkbox" id="chkShowLocalScript" ${state.showLocalScript ? "checked" : ""}/> อักษรพื้นถิ่น</label>
           <label class="muted" style="cursor:pointer;"><input type="checkbox" id="chkShowHighlights" ${state.showHighlights ? "checked" : ""}/> ไฮไลท์</label>
           <label class="muted" style="cursor:pointer;"><input type="checkbox" id="chkFocusLineMode" ${state.focusLineMode ? "checked" : ""}/> โฟกัสเฉพาะบรรทัด</label>
           <label class="muted" style="cursor:pointer;"><input type="checkbox" id="chkNotes" ${state.showNotes ? "checked" : ""}/> เชิงอรรถ</label>
@@ -2259,6 +2304,40 @@
 
           <div class="single-transcription-box ${state.focusLineMode ? "focus-mode" : ""} ${state.editorBoxTall ? "is-tall" : ""}" id="singleTranscriptionBox"></div>
 
+          <div class="local-script-panel" id="localScriptEditorPanel">
+            <div class="local-script-header">
+              <div>
+                <strong>อักษรพื้นถิ่นตามใบลาน (${esc(state.activeDoc?.script_type || "อักษรธรรมล้านนา")})</strong>
+                <span class="muted" style="font-size:0.78rem;margin-left:0.35rem;">(เก็บลงฟิลด์ Diplomatic — แก้ไขเกลาเองได้)</span>
+              </div>
+              <div class="local-script-actions">
+                <select id="localScriptModeSelect" class="select-sm" title="เลือกรูปแบบการแปลงอักขรวิธี">
+                  <option value="auto" ${state.localScriptMode === "auto" ? "selected" : ""}>โหมดอัตโนมัติ (บาลี + ไทยล้านนา)</option>
+                  <option value="pali" ${state.localScriptMode === "pali" ? "selected" : ""}>แบบคัมภีร์บาลีล้านนา (โ- = ᩮᩣ)</option>
+                  <option value="thai" ${state.localScriptMode === "thai" ? "selected" : ""}>แบบไทย / กำเมือง (โ- = ᩰ)</option>
+                </select>
+                <button type="button" class="btn btn-primary btn-sm" id="btnConvertToLanna" title="แปลงข้อความจากช่องปริวรรตด้านบนเป็นอักษรธรรมล้านนา Unicode">✨ แปลงเป็นอักษรธรรมล้านนา</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnClearDiplomatic" title="ล้างช่องอักษรพื้นถิ่น">ล้างช่องนี้</button>
+              </div>
+            </div>
+            <div class="lanna-palette">
+              <span class="char-palette-label" style="font-size:0.75rem;">แทรกอักขระธรรมล้านนา:</span>
+              ${(window.DmrLocalScript?.LANNA_PALETTE || [])
+                .map(
+                  (it) =>
+                    `<button type="button" class="lanna-char-btn" data-insert-lanna="${esc(it.ch)}" title="${esc(it.title)}">${esc(it.ch)}</button>`
+                )
+                .join("")}
+            </div>
+            <textarea
+              id="pe_diplomatic_text"
+              class="local-script-textarea"
+              rows="4"
+              spellcheck="false"
+              placeholder="กดปุ่ม '✨ แปลงเป็นอักษรธรรมล้านนา' ด้านบนเพื่อแปลงจากช่องปริวรรตอัตโนมัติ แล้วตรวจเกลาตามใบลานจริงได้ที่นี่..."
+            >${esc(state.editorDiplomaticText || "")}</textarea>
+          </div>
+
           ${renderPhilologyLegendHtml(false)}
 
           <div class="footnotes-editor-panel" id="footnotesEditorPanel">
@@ -2540,6 +2619,27 @@
           `
           : "";
 
+        // 2ก. อักษรพื้นถิ่นตามใบลาน (Diplomatic / ธรรมล้านนา)
+        const dipRaw = String(page.diplomatic_text || "").trim();
+        const blockDiplomatic =
+          opts.includeDiplomatic && dipRaw
+            ? `
+              <div class="sec-block sec-diplomatic" style="margin-bottom:10px;padding:8px 10px;background:#fdfaf2;border:1px solid #dfd1b0;border-left:3px solid #7a1f2b;">
+                <div class="sec-label">อักษรพื้นถิ่นตามใบลาน (${esc(doc.script_type || "อักษรธรรมล้านนา")})</div>
+                <div class="trans-body" style="font-family:'Noto Sans Tai Tham','Hariphunchai','Lanna Alif','TH Sarabun New',sans-serif;font-size:17pt;line-height:2.05;">
+                  ${dipRaw
+                    .split(/\r?\n/)
+                    .map((dl, di) =>
+                      opts.showLineNumbers
+                        ? `<p class="trans-p"><span class="ln-tag">[บ.${di + 1}]</span> ${esc(dl || " ")}</p>`
+                        : `<p class="trans-p">${esc(dl || " ")}</p>`
+                    )
+                    .join("")}
+                </div>
+              </div>
+            `
+            : "";
+
         // 2. บรรทัด/ส่วนที่ 2: คำที่ปริวรรตแล้ว
         const hasText = lines.some((l) => l.trim() !== "");
         const linesMarkup = hasText
@@ -2592,6 +2692,7 @@
               <span>หน้า ${idx + 1} / ${preparedPages.length} (${esc(page.original_page_label)})</span>
             </div>
             ${blockImage}
+            ${blockDiplomatic}
             ${blockText}
             ${blockFootnotes}
           </section>
@@ -2724,6 +2825,7 @@
       orientation: document.getElementById("exp_orientation")?.value || "portrait",
       includeCover: Boolean(document.getElementById("exp_include_cover")?.checked),
       pageBreak: Boolean(document.getElementById("exp_page_break")?.checked),
+      includeDiplomatic: Boolean(document.getElementById("exp_include_diplomatic")?.checked ?? true),
       includeHighlights: Boolean(document.getElementById("exp_include_highlights")?.checked),
       showLineNumbers: Boolean(document.getElementById("exp_show_line_numbers")?.checked)
     };
@@ -4179,6 +4281,7 @@
         state.imageZoom = 100;
         state.imagePanX = 0;
         state.imagePanY = 0;
+        state.readerPreviewLocal = false;
         if (document.activeElement && typeof document.activeElement.blur === "function") {
           document.activeElement.blur();
         }
@@ -4197,6 +4300,52 @@
       }
       if (e.target.id === "btnFontPlus") {
         state.readerFontSize = Math.min(32, state.readerFontSize + 2);
+        renderTranscriptionPanel();
+        return;
+      }
+      // Convert transcription text -> Lanna Tai Tham Unicode (Local Script)
+      if (e.target.id === "btnConvertToLanna") {
+        syncAllEditableLinesToState();
+        const srcText = state.editorLines.join("\n").trim();
+        if (!srcText) {
+          toast("กรุณาพิมพ์ข้อความในช่องปริวรรตด้านบนก่อนกดแปลงเป็นอักษรธรรมล้านนาครับ", "info");
+          return;
+        }
+        const mode = document.getElementById("localScriptModeSelect")?.value || state.localScriptMode || "auto";
+        state.localScriptMode = mode;
+        const converted = window.DmrLocalScript ? window.DmrLocalScript.toLanna(srcText, { mode }) : srcText;
+        state.editorDiplomaticText = converted;
+        const ta = document.getElementById("pe_diplomatic_text");
+        if (ta) {
+          ta.value = converted;
+          ta.focus();
+        }
+        toast("แปลงเป็นอักษรธรรมล้านนาเรียบร้อย — สามารถตรวจเกลาเพิ่มเติมในช่องนี้แล้วกดบันทึกได้เลยครับ", "success");
+        return;
+      }
+      if (e.target.id === "btnClearDiplomatic") {
+        state.editorDiplomaticText = "";
+        const ta = document.getElementById("pe_diplomatic_text");
+        if (ta) ta.value = "";
+        toast("ล้างช่องอักษรพื้นถิ่นแล้ว", "info");
+        return;
+      }
+      const lannaBtn = e.target.closest("button[data-insert-lanna]");
+      if (lannaBtn) {
+        const ch = lannaBtn.dataset.insertLanna || "";
+        const ta = document.getElementById("pe_diplomatic_text");
+        if (ta) {
+          const s = ta.selectionStart ?? ta.value.length;
+          const en = ta.selectionEnd ?? ta.value.length;
+          ta.value = ta.value.slice(0, s) + ch + ta.value.slice(en);
+          state.editorDiplomaticText = ta.value;
+          ta.focus();
+          ta.setSelectionRange(s + ch.length, s + ch.length);
+        }
+        return;
+      }
+      if (e.target.id === "btnTogglePreviewLocal") {
+        state.readerPreviewLocal = !state.readerPreviewLocal;
         renderTranscriptionPanel();
         return;
       }
@@ -4284,6 +4433,7 @@
       if (
         e.target.closest("button[data-insert-char]") ||
         e.target.closest("button[data-wrap-open]") ||
+        e.target.closest("button[data-insert-lanna]") ||
         e.target.closest("button[data-insert-fn-ref]")
       ) {
         e.preventDefault();
@@ -4295,6 +4445,10 @@
       if (e.target.id === "imgZoomSlider") {
         state.imageZoom = Number(e.target.value) || 100;
         applyImageZoomDOM();
+        return;
+      }
+      if (e.target.id === "pe_diplomatic_text") {
+        state.editorDiplomaticText = e.target.value;
         return;
       }
       if (e.target.matches("#footnotesEditorList input[data-fn-field]")) {
@@ -4345,6 +4499,11 @@
         } else {
           renderTranscriptionPanel();
         }
+      } else if (e.target.id === "chkShowLocalScript") {
+        state.showLocalScript = e.target.checked;
+        renderTranscriptionPanel();
+      } else if (e.target.id === "localScriptModeSelect") {
+        state.localScriptMode = e.target.value || "auto";
       } else if (e.target.id === "chkShowHighlights") {
         state.showHighlights = e.target.checked;
         renderTranscriptionPanel();
@@ -4395,11 +4554,14 @@
       const finalImageUrl = customImg || selectedImg;
       const validFootnotes = state.editorFootnotes.filter((f) => (f.word || "").trim() || (f.note || "").trim());
 
+      const diplomaticTextVal = (document.getElementById("pe_diplomatic_text")?.value || "").trim() || null;
+
       const payload = {
         original_page_label: document.getElementById("pe_label").value,
         image_url: finalImageUrl,
         page_order: Number(document.getElementById("pe_order").value) || 1,
         font_family_hint: document.getElementById("pe_font").value,
+        diplomatic_text: diplomaticTextVal,
         normalized_text: unifiedText,
         line_guides: state.lineGuides,
         line_highlights: state.lineHighlights,
