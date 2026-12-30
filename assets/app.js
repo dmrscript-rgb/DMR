@@ -42,6 +42,48 @@
     { ch: "᪨", title: "ธรรมล้านนา: จบตอน" }
   ];
 
+  const PHILOLOGY_SYMBOLS = [
+    {
+      code: "๑.๑",
+      label: "( )",
+      open: "(",
+      close: ")",
+      name: "วงเล็บเล็ก ( )",
+      desc: "กำกับตัวอักษรที่ไม่ชัดเจนไว้ แต่สามารถสันนิษฐานได้"
+    },
+    {
+      code: "๑.๒",
+      label: "[ ]",
+      open: "[",
+      close: "]",
+      name: "วงเล็บเหลี่ยม [ ]",
+      desc: "กำกับตัวอักษรที่ลบเลือน หรือแตกหักไปก็ตาม แต่ยังสามารถสันนิษฐานได้"
+    },
+    {
+      code: "๑.๓",
+      label: "{ }",
+      open: "{",
+      close: "}",
+      name: "วงเล็บปีกกา { }",
+      desc: "กำกับตัวอักษรที่ไม่สามารถปริวรรตคำให้ถูกต้องตามอักขรภาษา"
+    },
+    {
+      code: "๑.๔",
+      label: "< >",
+      open: "<",
+      close: ">",
+      name: "วงเล็บสามเหลี่ยม < >",
+      desc: "กรณีเพิ่มคำที่ไม่มีในเอกสาร"
+    },
+    {
+      code: "๑.๕",
+      label: ".......",
+      insert: ".......",
+      name: "เครื่องหมายไข่ปลา .......",
+      desc: "กรณีที่ตัวอักษรอ่านไม่ได้"
+    }
+  ];
+
   const HIGHLIGHT_COLORS = [
     { id: "yellow", label: "เหลือง", hex: "#fff176" },
     { id: "green", label: "เขียว", hex: "#b9f6ca" },
@@ -954,64 +996,108 @@
     return g;
   }
 
-  function normalizeHighlightSpans(spans, textLen) {
-    if (!Array.isArray(spans) || textLen <= 0) return [];
-    const cleaned = spans
-      .map((s) => ({
-        start: Math.max(0, Math.min(textLen, Number(s.start) || 0)),
-        end: Math.max(0, Math.min(textLen, Number(s.end) || 0)),
-        color: String(s.color || "yellow")
-      }))
-      .filter((s) => s.end > s.start && VALID_HL_IDS.has(s.color))
-      .sort((a, b) => a.start - b.start || a.end - b.end);
-
-    const merged = [];
-    for (const cur of cleaned) {
-      const prev = merged[merged.length - 1];
-      if (prev && prev.color === cur.color && cur.start <= prev.end) {
-        prev.end = Math.max(prev.end, cur.end);
-      } else if (prev && cur.start < prev.end) {
-        if (cur.end > prev.end) {
-          merged.push({ start: prev.end, end: cur.end, color: cur.color });
-        }
-      } else {
-        merged.push(cur);
+  function buildCharStyleArrays(spans, textLen) {
+    const colors = new Array(textLen).fill(null);
+    const bolds = new Array(textLen).fill(false);
+    if (!Array.isArray(spans) || textLen <= 0) return { colors, bolds };
+    for (const s of spans) {
+      if (!s || typeof s !== "object") continue;
+      const start = Math.max(0, Math.min(textLen, Number(s.start) || 0));
+      const end = Math.max(0, Math.min(textLen, Number(s.end) || 0));
+      if (end <= start) continue;
+      const rawColor = s.color ? String(s.color) : null;
+      const validColor = rawColor && VALID_HL_IDS.has(rawColor) ? rawColor : null;
+      const isBold = Boolean(s.bold);
+      if (!validColor && !isBold) continue;
+      for (let i = start; i < end; i++) {
+        if (validColor) colors[i] = validColor;
+        if (isBold) bolds[i] = true;
       }
     }
-    return merged;
+    return { colors, bolds };
+  }
+
+  function arraysToNormalizedSpans(colors, bolds) {
+    const textLen = colors.length;
+    const out = [];
+    let cur = null;
+    for (let i = 0; i < textLen; i++) {
+      const c = colors[i];
+      const b = bolds[i];
+      if (!c && !b) {
+        if (cur) {
+          out.push(cur);
+          cur = null;
+        }
+        continue;
+      }
+      if (cur && cur.color === c && cur.bold === b && cur.end === i) {
+        cur.end = i + 1;
+      } else {
+        if (cur) out.push(cur);
+        cur = { start: i, end: i + 1, color: c, bold: b };
+      }
+    }
+    if (cur) out.push(cur);
+    return out.map((r) => {
+      const obj = { start: r.start, end: r.end };
+      if (r.color) obj.color = r.color;
+      if (r.bold) obj.bold = true;
+      return obj;
+    });
+  }
+
+  function normalizeHighlightSpans(spans, textLen) {
+    if (!Array.isArray(spans) || textLen <= 0) return [];
+    const { colors, bolds } = buildCharStyleArrays(spans, textLen);
+    return arraysToNormalizedSpans(colors, bolds);
   }
 
   function applyHighlightSpan(existingSpans, selStart, selEnd, color, textLen) {
     const start = Math.max(0, Math.min(textLen, selStart));
     const end = Math.max(0, Math.min(textLen, selEnd));
     if (end <= start) return normalizeHighlightSpans(existingSpans, textLen);
+    const { colors, bolds } = buildCharStyleArrays(existingSpans, textLen);
+    const nextColor = color && VALID_HL_IDS.has(color) ? color : null;
+    for (let i = start; i < end; i++) {
+      colors[i] = nextColor;
+    }
+    return arraysToNormalizedSpans(colors, bolds);
+  }
 
-    const next = [];
-    for (const r of normalizeHighlightSpans(existingSpans, textLen)) {
-      if (r.end <= start || r.start >= end) {
-        next.push(r);
-      } else {
-        if (r.start < start) next.push({ start: r.start, end: start, color: r.color });
-        if (r.end > end) next.push({ start: end, end: r.end, color: r.color });
+  function applyBoldSpan(existingSpans, selStart, selEnd, textLen) {
+    const start = Math.max(0, Math.min(textLen, selStart));
+    const end = Math.max(0, Math.min(textLen, selEnd));
+    if (end <= start) return normalizeHighlightSpans(existingSpans, textLen);
+    const { colors, bolds } = buildCharStyleArrays(existingSpans, textLen);
+    let allBold = true;
+    for (let i = start; i < end; i++) {
+      if (!bolds[i]) {
+        allBold = false;
+        break;
       }
     }
-    if (color && VALID_HL_IDS.has(color)) {
-      next.push({ start, end, color });
+    const nextBold = !allBold;
+    for (let i = start; i < end; i++) {
+      bolds[i] = nextBold;
     }
-    return normalizeHighlightSpans(next, textLen);
+    return arraysToNormalizedSpans(colors, bolds);
   }
 
   function splitHighlightSpans(spans, splitPos, totalLen) {
     const left = [];
     const right = [];
     for (const r of normalizeHighlightSpans(spans, totalLen)) {
+      const attrs = {};
+      if (r.color) attrs.color = r.color;
+      if (r.bold) attrs.bold = true;
       if (r.end <= splitPos) {
-        left.push(r);
+        left.push({ start: r.start, end: r.end, ...attrs });
       } else if (r.start >= splitPos) {
-        right.push({ start: r.start - splitPos, end: r.end - splitPos, color: r.color });
+        right.push({ start: r.start - splitPos, end: r.end - splitPos, ...attrs });
       } else {
-        left.push({ start: r.start, end: splitPos, color: r.color });
-        right.push({ start: 0, end: r.end - splitPos, color: r.color });
+        left.push({ start: r.start, end: splitPos, ...attrs });
+        right.push({ start: 0, end: r.end - splitPos, ...attrs });
       }
     }
     return [left, right];
@@ -1019,15 +1105,16 @@
 
   function mergeHighlightSpans(spansA, lenA, spansB, lenB) {
     const a = normalizeHighlightSpans(spansA, lenA);
-    const b = normalizeHighlightSpans(spansB, lenB).map((r) => ({
-      start: r.start + lenA,
-      end: r.end + lenA,
-      color: r.color
-    }));
+    const b = normalizeHighlightSpans(spansB, lenB).map((r) => {
+      const obj = { start: r.start + lenA, end: r.end + lenA };
+      if (r.color) obj.color = r.color;
+      if (r.bold) obj.bold = true;
+      return obj;
+    });
     return normalizeHighlightSpans([...a, ...b], lenA + lenB);
   }
 
-  function renderLineWithHighlights(text, spans, searchQuery = "") {
+  function renderLineWithHighlights(text, spans, searchQuery = "", showHighlightColors = true) {
     const str = String(text ?? "");
     const cleanSpans = normalizeHighlightSpans(spans, str.length);
     const fmt = (part) => (searchQuery ? highlightQuery(part, searchQuery) : esc(part));
@@ -1040,7 +1127,17 @@
       if (s.start > cursor) {
         html += fmt(str.slice(cursor, s.start));
       }
-      html += `<mark class="hl-mark hl-${esc(s.color)}" data-hl="${esc(s.color)}">${fmt(str.slice(s.start, s.end))}</mark>`;
+      const chunk = fmt(str.slice(s.start, s.end));
+      const useColor = showHighlightColors && s.color;
+      if (useColor && s.bold) {
+        html += `<mark class="hl-mark hl-${esc(s.color)} fmt-bold" data-hl="${esc(s.color)}" data-bold="1"><strong data-bold="1">${chunk}</strong></mark>`;
+      } else if (useColor) {
+        html += `<mark class="hl-mark hl-${esc(s.color)}" data-hl="${esc(s.color)}">${chunk}</mark>`;
+      } else if (s.bold) {
+        html += `<strong class="fmt-bold" data-bold="1">${chunk}</strong>`;
+      } else {
+        html += chunk;
+      }
       cursor = s.end;
     }
     if (cursor < str.length) {
@@ -1052,14 +1149,18 @@
   function extractLineDataFromEditable(el) {
     let text = "";
     const spans = [];
-    function walk(node, activeColor) {
+    function walk(node, activeColor, activeBold) {
       if (node.nodeType === Node.TEXT_NODE) {
         const val = (node.nodeValue || "").replace(/\r?\n/g, " ");
         if (val.length > 0) {
           const start = text.length;
           text += val;
-          if (activeColor && VALID_HL_IDS.has(activeColor)) {
-            spans.push({ start, end: text.length, color: activeColor });
+          const validColor = activeColor && VALID_HL_IDS.has(activeColor) ? activeColor : null;
+          if (validColor || activeBold) {
+            const sp = { start, end: text.length };
+            if (validColor) sp.color = validColor;
+            if (activeBold) sp.bold = true;
+            spans.push(sp);
           }
         }
         return;
@@ -1067,15 +1168,24 @@
       if (node.nodeType === Node.ELEMENT_NODE) {
         if (node.tagName === "BR") return;
         let nextColor = activeColor;
+        let nextBold = activeBold;
         if (node.dataset && node.dataset.hl && VALID_HL_IDS.has(node.dataset.hl)) {
           nextColor = node.dataset.hl;
         }
+        if (
+          (node.dataset && node.dataset.bold === "1") ||
+          node.tagName === "STRONG" ||
+          node.tagName === "B" ||
+          node.classList?.contains("fmt-bold")
+        ) {
+          nextBold = true;
+        }
         for (const child of node.childNodes) {
-          walk(child, nextColor);
+          walk(child, nextColor, nextBold);
         }
       }
     }
-    walk(el, null);
+    walk(el, null, false);
     return { text, highlights: normalizeHighlightSpans(spans, text.length) };
   }
 
@@ -1163,6 +1273,129 @@
     targetEl.innerHTML = renderLineWithHighlights(text, nextHighlights);
     targetEl.focus();
     setSelectionOffsetsInElement(targetEl, offsets.start, offsets.end);
+  }
+
+  function applyBoldToSelection() {
+    const sel = window.getSelection();
+    let targetEl = null;
+    if (sel && sel.rangeCount > 0) {
+      const anchorEl =
+        sel.anchorNode?.nodeType === Node.ELEMENT_NODE ? sel.anchorNode : sel.anchorNode?.parentElement;
+      targetEl = anchorEl ? anchorEl.closest(".trans-line-input[data-line-idx]") : null;
+    }
+    if (!targetEl) {
+      targetEl =
+        state.lastFocusedTextarea ||
+        document.querySelector(`.trans-line-input[data-line-idx="${state.activeLineIndex}"]`);
+    }
+    if (!targetEl) return;
+
+    const i = Number(targetEl.dataset.lineIdx);
+    const offsets = getSelectionOffsetsInElement(targetEl);
+    if (!offsets || offsets.end <= offsets.start) {
+      toast("กรุณาลากคลุมคำหรือข้อความที่ต้องการทำตัวหนา (เช่น ตัวบาลี คำสร้อย หรือคำกลอน) ก่อนครับ", "info");
+      return;
+    }
+
+    const { text, highlights } = extractLineDataFromEditable(targetEl);
+    const nextHighlights = applyBoldSpan(highlights, offsets.start, offsets.end, text.length);
+    state.editorLines[i] = text;
+    state.lineHighlights[i] = nextHighlights;
+
+    targetEl.innerHTML = renderLineWithHighlights(text, nextHighlights);
+    targetEl.focus();
+    setSelectionOffsetsInElement(targetEl, offsets.start, offsets.end);
+  }
+
+  function shiftSpansOnInsertOrWrap(spans, start, end, openLen, closeLen, nextTextLen) {
+    const clean = normalizeHighlightSpans(spans, Math.max(end, nextTextLen));
+    const shifted = [];
+    const totalDelta = openLen + closeLen - (closeLen === 0 ? end - start : 0);
+    for (const s of clean) {
+      const attrs = {};
+      if (s.color) attrs.color = s.color;
+      if (s.bold) attrs.bold = true;
+      if (closeLen > 0) {
+        // Wrapping [start, end) with openStr before start and closeStr after end
+        let ns = s.start;
+        let ne = s.end;
+        if (s.start >= start) ns += openLen;
+        if (s.start >= end) ns += closeLen;
+        if (s.end > start) ne += openLen;
+        if (s.end > end) ne += closeLen;
+        if (ne > ns) shifted.push({ start: ns, end: ne, ...attrs });
+      } else {
+        // Plain insert/replace [start, end) with openLen chars
+        if (s.end <= start) {
+          shifted.push({ start: s.start, end: s.end, ...attrs });
+        } else if (s.start >= end) {
+          shifted.push({ start: s.start + totalDelta, end: s.end + totalDelta, ...attrs });
+        } else {
+          const ns = Math.min(s.start, start);
+          const ne = Math.max(start + openLen, s.end + totalDelta);
+          if (ne > ns) shifted.push({ start: ns, end: ne, ...attrs });
+        }
+      }
+    }
+    return normalizeHighlightSpans(shifted, nextTextLen);
+  }
+
+  function wrapOrInsertInActiveLine(openStr, closeStr = "") {
+    const el =
+      state.lastFocusedTextarea ||
+      document.querySelector(`.trans-line-input[data-line-idx="${state.activeLineIndex}"]`);
+    if (!el) return;
+    const i = Number(el.dataset.lineIdx ?? state.activeLineIndex);
+    const cur = extractLineDataFromEditable(el);
+    const off = getSelectionOffsetsInElement(el) || { start: cur.text.length, end: cur.text.length };
+    const selected = cur.text.slice(off.start, off.end);
+
+    let nextText;
+    let nextCursorStart;
+    let nextCursorEnd;
+    if (closeStr) {
+      nextText = cur.text.slice(0, off.start) + openStr + selected + closeStr + cur.text.slice(off.end);
+      if (selected.length > 0) {
+        nextCursorStart = off.start + openStr.length + selected.length + closeStr.length;
+        nextCursorEnd = nextCursorStart;
+      } else {
+        // Put cursor right inside the brackets so user can type immediately
+        nextCursorStart = off.start + openStr.length;
+        nextCursorEnd = nextCursorStart;
+      }
+    } else {
+      nextText = cur.text.slice(0, off.start) + openStr + cur.text.slice(off.end);
+      nextCursorStart = off.start + openStr.length;
+      nextCursorEnd = nextCursorStart;
+    }
+
+    const nextHl = shiftSpansOnInsertOrWrap(cur.highlights, off.start, off.end, openStr.length, closeStr.length, nextText.length);
+    state.editorLines[i] = nextText;
+    state.lineHighlights[i] = nextHl;
+    el.innerHTML = renderLineWithHighlights(nextText, nextHl);
+    el.focus();
+    setSelectionOffsetsInElement(el, nextCursorStart, nextCursorEnd);
+  }
+
+  function renderPhilologyLegendHtml(compact = false) {
+    return `
+      <div class="philology-legend ${compact ? "is-compact" : ""}">
+        <div class="philology-legend-title">📖 คำอธิบายสัญลักษณ์และรูปแบบการปริวรรต</div>
+        <div class="philology-legend-grid">
+          ${PHILOLOGY_SYMBOLS.map(
+            (item) => `
+            <div class="philology-legend-item">
+              <span class="philology-sym-badge">${esc(item.label)}</span>
+              <span class="philology-sym-text"><strong>${esc(item.code)} ${esc(item.name)}:</strong> ${esc(item.desc)}</span>
+            </div>`
+          ).join("")}
+          <div class="philology-legend-item">
+            <span class="philology-sym-badge philology-sym-bold"><strong>B</strong></span>
+            <span class="philology-sym-text"><strong>๒. ตัวหนา (Bold / Ctrl+B):</strong> ใช้เน้นข้อความสำคัญ เช่น ตัวบาลี คำสร้อย หรือคำกลอน</span>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   function toSuperscriptNum(n) {
@@ -1556,7 +1789,7 @@
                (line, i) => `
                <div class="reader-line-row ${i === state.activeLineIndex ? "is-active" : ""}" data-line-idx="${i}" title="คลิกเพื่อโฟกัสบรรทัดที่ ${i + 1}">
                  <span class="line-num-pill">บ.${i + 1}</span>
-                 <div class="manuscript-text ${esc(fontClass)}" style="font-size:${state.readerFontSize}px;">${renderLineWithHighlights(line || " ", state.showHighlights ? (state.lineHighlights[i] || []) : [], state.activeSearchQuery)}</div>
+                 <div class="manuscript-text ${esc(fontClass)}" style="font-size:${state.readerFontSize}px;">${renderLineWithHighlights(line || " ", state.lineHighlights[i] || [], state.activeSearchQuery, state.showHighlights)}</div>
                </div>
              `
              )
@@ -1579,6 +1812,8 @@
           </div>
           ${linesHtml}
         </div>
+
+        ${renderPhilologyLegendHtml(true)}
 
         ${
           state.showNotes && (parseFootnotesFromPage(page).length > 0 || page.translation_notes)
@@ -1738,7 +1973,7 @@
         )
         .join("") +
       `<div class="line-editor-footer">
-         <span>ลากคลุมข้อความแล้วกดสีด้านบนเพื่อ <strong>ไฮไลท์</strong> • <strong>Enter</strong> แยกบรรทัด • กด <strong>⤴ รวม</strong> หรือ <strong>Backspace</strong> ต้นบรรทัดเพื่อรวมบรรทัด</span>
+         <span>ลากคลุมข้อความแล้วกด <strong>B ตัวหนา (Ctrl+B)</strong> / <strong>สีไฮไลท์</strong> / <strong>วงเล็บกำกับ</strong> • <strong>Enter</strong> แยกบรรทัด • <strong>Backspace</strong> ต้นบรรทัดเพื่อรวม</span>
          <span id="activeLineStatusText">กำลังโฟกัส: บรรทัดที่ ${state.activeLineIndex + 1} / ${state.editorLines.length}</span>
        </div>`;
 
@@ -1771,6 +2006,11 @@
       });
       el.addEventListener("keydown", (e) => {
         const i = Number(el.dataset.lineIdx);
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && String(e.key || "").toLowerCase() === "b") {
+          e.preventDefault();
+          applyBoldToSelection();
+          return;
+        }
         if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           const cur = extractLineDataFromEditable(el);
@@ -1863,6 +2103,12 @@
       (item) => `<button type="button" class="char-btn" data-insert-char="${esc(item.ch)}" title="${esc(item.title)}">${esc(item.ch)}</button>`
     ).join("");
 
+    const philologyBtnsHtml = PHILOLOGY_SYMBOLS.map((item) =>
+      item.open
+        ? `<button type="button" class="char-btn philology-btn" data-wrap-open="${esc(item.open)}" data-wrap-close="${esc(item.close)}" title="${esc(`${item.code} ${item.name}: ${item.desc} (ลากคลุมคำเพื่อครอบ หรือคลิกเพื่อแทรก)`)}">${esc(item.label)}</button>`
+        : `<button type="button" class="char-btn philology-btn" data-insert-char="${esc(item.insert)}" title="${esc(`${item.code} ${item.name}: ${item.desc}`)}">${esc(item.label)}</button>`
+    ).join("");
+
     const badgeEl = document.getElementById("viewerStatusBadge");
     if (badgeEl) {
       badgeEl.innerHTML = currentImageUrl
@@ -1926,17 +2172,25 @@
             ${paletteHtml}
           </div>
 
+          <div class="char-palette philology-palette">
+            <span class="char-palette-label">สัญลักษณ์กำกับคำปริวรรต:</span>
+            ${philologyBtnsHtml}
+            <span class="muted" style="font-size:0.75rem;">(ลากคลุมคำแล้วคลิกวงเล็บเพื่อครอบ หรือคลิกเพื่อแทรก • ดูคำอธิบายด้านล่าง)</span>
+          </div>
+
           <div class="highlight-toolbar" id="highlightToolbar">
-            <span class="highlight-toolbar-label">🖍️ ไฮไลท์ข้อความ (เหมือน Word):</span>
+            <span class="highlight-toolbar-label">รูปแบบ &amp; ไฮไลท์:</span>
+            <button type="button" class="hl-swatch-btn fmt-bold-btn" data-fmt-bold="1" title="ทำตัวหนา / ยกเลิกตัวหนา (Ctrl+B) เช่น เน้นตัวบาลี คำสร้อย หรือคำกลอน"><strong>B</strong> ตัวหนา</button>
+            <span class="toolbar-sep">|</span>
             ${HIGHLIGHT_COLORS.map(
               (c) => `
               <button type="button" class="hl-swatch-btn hl-swatch-${esc(c.id)}" data-hl-color="${esc(c.id)}" title="ไฮไลท์ข้อความที่ลากคลุมด้วยสี${esc(c.label)}">
                 <span class="hl-dot" style="background:${esc(c.hex)};"></span>${esc(c.label)}
               </button>`
             ).join("")}
-            <button type="button" class="hl-swatch-btn hl-swatch-clear" data-hl-color="clear" title="ล้างสีไฮไลท์เฉพาะข้อความที่ลากคลุม">ล้างสีที่เลือก</button>
-            <button type="button" class="hl-swatch-btn hl-swatch-clear" data-hl-clear-line="1" title="ล้างไฮไลท์ทั้งหมดในบรรทัดที่กำลังโฟกัส">ล้างทั้งบรรทัด</button>
-            <span class="muted" style="font-size:0.76rem;">(ลากคลุมคำแล้วคลิกสี)</span>
+            <button type="button" class="hl-swatch-btn hl-swatch-clear" data-hl-color="clear" title="ล้างสีไฮไลท์เฉพาะข้อความที่ลากคลุม (คงตัวหนาไว้)">ล้างสีที่เลือก</button>
+            <button type="button" class="hl-swatch-btn hl-swatch-clear" data-hl-clear-line="1" title="ล้างสีไฮไลท์และตัวหนาทั้งหมดในบรรทัดที่กำลังโฟกัส">ล้างทั้งบรรทัด</button>
+            <span class="muted" style="font-size:0.76rem;">(ลากคลุมคำแล้วคลิก <strong>B</strong> หรือเลือกสี)</span>
           </div>
 
           <div class="transcription-box-header">
@@ -1958,6 +2212,8 @@
           </div>
 
           <div class="single-transcription-box ${state.focusLineMode ? "focus-mode" : ""} ${state.editorBoxTall ? "is-tall" : ""}" id="singleTranscriptionBox"></div>
+
+          ${renderPhilologyLegendHtml(false)}
 
           <div class="footnotes-editor-panel" id="footnotesEditorPanel">
             <div class="footnotes-panel-header">
@@ -2031,15 +2287,21 @@
 
   function renderExportLineHtml(text, spans, includeHighlights) {
     const str = String(text ?? "");
-    if (!includeHighlights) return esc(str);
     const clean = normalizeHighlightSpans(spans, str.length);
     if (!clean.length) return esc(str);
     let html = "";
     let cursor = 0;
     for (const s of clean) {
       if (s.start > cursor) html += esc(str.slice(cursor, s.start));
-      const bg = HL_HEX_MAP[s.color] || "#fff176";
-      html += `<span style="background-color:${bg};mso-highlight:${s.color};padding:0 2px;">${esc(str.slice(s.start, s.end))}</span>`;
+      let chunk = esc(str.slice(s.start, s.end));
+      if (s.bold) {
+        chunk = `<strong style="font-weight:700;">${chunk}</strong>`;
+      }
+      if (includeHighlights && s.color) {
+        const bg = HL_HEX_MAP[s.color] || "#fff176";
+        chunk = `<span style="background-color:${bg};mso-highlight:${s.color};padding:0 2px;">${chunk}</span>`;
+      }
+      html += chunk;
       cursor = s.end;
     }
     if (cursor < str.length) html += esc(str.slice(cursor));
@@ -3881,30 +4143,16 @@
         renderTranscriptionPanel();
         return;
       }
-      // Special Character Insert into active contenteditable transcription line
+      // Philology bracket wrap ( ), [ ], { }, < >
+      const wrapBtn = e.target.closest("button[data-wrap-open]");
+      if (wrapBtn) {
+        wrapOrInsertInActiveLine(wrapBtn.dataset.wrapOpen || "", wrapBtn.dataset.wrapClose || "");
+        return;
+      }
+      // Special Character & Ellipsis Insert into active contenteditable transcription line
       const charBtn = e.target.closest("button[data-insert-char]");
       if (charBtn) {
-        const ch = charBtn.dataset.insertChar;
-        const el =
-          state.lastFocusedTextarea ||
-          document.querySelector(`.trans-line-input[data-line-idx="${state.activeLineIndex}"]`);
-        if (el) {
-          const i = Number(el.dataset.lineIdx ?? state.activeLineIndex);
-          const cur = extractLineDataFromEditable(el);
-          const off = getSelectionOffsetsInElement(el) || { start: cur.text.length, end: cur.text.length };
-          const nextText = cur.text.slice(0, off.start) + ch + cur.text.slice(off.end);
-          const delta = ch.length - (off.end - off.start);
-          const nextHl = cur.highlights.map((s) => {
-            if (s.end <= off.start) return s;
-            if (s.start >= off.end) return { start: s.start + delta, end: s.end + delta, color: s.color };
-            return { start: Math.min(s.start, off.start), end: Math.max(off.start + ch.length, s.end + delta), color: s.color };
-          });
-          state.editorLines[i] = nextText;
-          state.lineHighlights[i] = normalizeHighlightSpans(nextHl, nextText.length);
-          el.innerHTML = renderLineWithHighlights(nextText, state.lineHighlights[i]);
-          el.focus();
-          setSelectionOffsetsInElement(el, off.start + ch.length);
-        }
+        wrapOrInsertInActiveLine(charBtn.dataset.insertChar || "", "");
         return;
       }
       // Cancel new page
@@ -3946,8 +4194,14 @@
       }
     });
 
-    // Prevent losing text selection when clicking Highlight / Special Char toolbar buttons
+    // Prevent losing text selection when clicking Bold / Highlight / Philology / Special Char toolbar buttons
     document.getElementById("view-detail").addEventListener("mousedown", (e) => {
+      const boldBtn = e.target.closest("button[data-fmt-bold]");
+      if (boldBtn) {
+        e.preventDefault();
+        applyBoldToSelection();
+        return;
+      }
       const hlBtn = e.target.closest("button[data-hl-color]");
       if (hlBtn) {
         e.preventDefault();
@@ -3966,11 +4220,15 @@
           state.lineHighlights[i] = [];
           el.innerHTML = renderLineWithHighlights(cur.text, []);
           el.focus();
-          toast(`ล้างไฮไลท์ทั้งหมดในบรรทัดที่ ${i + 1} แล้ว`, "info");
+          toast(`ล้างรูปแบบและไฮไลท์ทั้งหมดในบรรทัดที่ ${i + 1} แล้ว`, "info");
         }
         return;
       }
-      if (e.target.closest("button[data-insert-char]") || e.target.closest("button[data-insert-fn-ref]")) {
+      if (
+        e.target.closest("button[data-insert-char]") ||
+        e.target.closest("button[data-wrap-open]") ||
+        e.target.closest("button[data-insert-fn-ref]")
+      ) {
         e.preventDefault();
       }
     });

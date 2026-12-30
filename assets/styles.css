@@ -1750,6 +1750,114 @@ mark.hl-blue   { background-color: #b3e5fc; }
 mark.hl-pink   { background-color: #f8bbd0; }
 mark.hl-orange { background-color: #ffcc80; }
 
+strong.fmt-bold,
+mark.fmt-bold,
+mark.fmt-bold strong {
+  font-weight: 800;
+}
+
+.philology-palette {
+  background: #f6f3eb;
+  border-color: #d8ccb2;
+}
+
+.philology-btn {
+  font-weight: 700;
+  min-width: 44px;
+  padding: 0.2rem 0.62rem;
+  color: var(--crimson);
+  border-color: #d6c3a0;
+  background: #fffdf8;
+}
+
+.philology-btn:hover {
+  background: var(--crimson);
+  color: #fff;
+  border-color: var(--crimson);
+}
+
+.fmt-bold-btn {
+  border-color: #94a3b8;
+  background: #fff;
+  font-weight: 700;
+}
+
+.fmt-bold-btn strong {
+  font-size: 0.92rem;
+  font-weight: 900;
+}
+
+.fmt-bold-btn:hover {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+}
+
+.philology-legend {
+  margin-top: 0.7rem;
+  margin-bottom: 0.75rem;
+  padding: 0.7rem 0.9rem;
+  background: #fbf8f1;
+  border: 1px solid #e2d5bc;
+  border-left: 4px solid var(--gold);
+  border-radius: 8px;
+  font-size: 0.83rem;
+}
+
+.philology-legend.is-compact {
+  margin-top: 0.85rem;
+  padding: 0.6rem 0.85rem;
+  font-size: 0.8rem;
+}
+
+.philology-legend-title {
+  font-weight: 700;
+  color: #5c4014;
+  margin-bottom: 0.45rem;
+  font-size: 0.85rem;
+}
+
+.philology-legend-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 0.35rem 1rem;
+}
+
+.philology-legend-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.48rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.philology-sym-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  padding: 0.08rem 0.4rem;
+  border-radius: 5px;
+  background: #fff;
+  border: 1px solid #d6c3a0;
+  color: var(--crimson);
+  font-weight: 700;
+  font-size: 0.82rem;
+  flex-shrink: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.philology-sym-badge.philology-sym-bold {
+  color: var(--ink);
+  border-color: #94a3b8;
+  font-family: inherit;
+}
+
+.philology-sym-text {
+  flex: 1;
+  min-width: 0;
+}
+
 .trans-line-actions {
   display: flex;
   align-items: center;

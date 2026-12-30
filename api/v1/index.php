@@ -531,9 +531,14 @@ function sanitizeLineHighlights($raw): array {
             if (!is_array($s)) continue;
             $start = max(0, (int)($s['start'] ?? 0));
             $end = max(0, (int)($s['end'] ?? 0));
-            $color = (string)($s['color'] ?? 'yellow');
-            if ($end > $start && in_array($color, $allowedColors, true)) {
-                $cleanSpans[] = ['start' => $start, 'end' => $end, 'color' => $color];
+            $rawColor = isset($s['color']) && is_string($s['color']) ? $s['color'] : null;
+            $validColor = ($rawColor !== null && in_array($rawColor, $allowedColors, true)) ? $rawColor : null;
+            $isBold = !empty($s['bold']);
+            if ($end > $start && ($validColor !== null || $isBold)) {
+                $item = ['start' => $start, 'end' => $end];
+                if ($validColor !== null) $item['color'] = $validColor;
+                if ($isBold) $item['bold'] = true;
+                $cleanSpans[] = $item;
             }
         }
         $out[(int)$lineIdx] = $cleanSpans;
