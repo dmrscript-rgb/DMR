@@ -687,6 +687,29 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(200, { data: folders });
     }
 
+    const delFolderMatch = route.match(/^\/media\/folders\/([^/]+)$/);
+    if (method === "DELETE" && delFolderMatch) {
+      const deny = requireRoles(auth, ["admin"]);
+      if (deny) return deny;
+      const folderName = decodeURIComponent(delFolderMatch[1]).replace(/[^A-Za-z0-9._-]+/g, "-");
+      const { data: files, error: listErr } = await supabase.storage
+        .from(BUCKET_NAME)
+        .list(folderName, { limit: 1000 });
+      if (listErr) return errResponse(500, "STORAGE_ERROR", listErr.message);
+      const paths = (files || [])
+        .filter((f) => f.name && f.id !== null)
+        .map((f) => `${folderName}/${f.name}`);
+      let removedCount = 0;
+      for (let i = 0; i < paths.length; i += 100) {
+        const chunk = paths.slice(i, i + 100);
+        const { error: rmErr } = await supabase.storage.from(BUCKET_NAME).remove(chunk);
+        if (rmErr) return errResponse(500, "STORAGE_ERROR", rmErr.message);
+        removedCount += chunk.length;
+      }
+      await addAudit(auth, "media", `ms/${folderName}`, "CLEAR_MEDIA_FOLDER", `ลบภาพทั้งหมด ${removedCount} ไฟล์ออกจาก ms/${folderName}`);
+      return jsonResponse(200, { data: { folder: `ms/${folderName}`, removed_count: removedCount } });
+    }
+
     if (method === "POST" && route === "/media/upload") {
       const deny = requireRoles(auth, ["editor", "reviewer", "admin"]);
       if (deny) return deny;
@@ -1109,6 +1132,24 @@ Deno.serve(async (req: Request) => {
           .eq("id", docId);
         await addAudit(auth, "document", String(docId), "SOFT_DELETE_INFOCARD", `ลบเอกสารแบบ Soft Delete: ${doc.document_code}`);
         return jsonResponse(204);
+      }
+
+      if (method === "DELETE" && sub === "pages") {
+        const deny = requireRoles(auth, ["admin"]);
+        if (deny) return deny;
+        const { data: existingPages } = await supabase
+          .from("dmr_pages")
+          .select("id")
+          .eq("document_id", docId);
+        const count = (existingPages || []).length;
+        const { error: delErr } = await supabase.from("dmr_pages").delete().eq("document_id", docId);
+        if (delErr) return errResponse(500, "DB_ERROR", delErr.message);
+        await supabase
+          .from("dmr_documents")
+          .update({ page_count: 0, updated_by: auth.user, updated_at: new Date().toISOString() })
+          .eq("id", docId);
+        await addAudit(auth, "document", String(docId), "CLEAR_DOC_PAGES", `ล้างหน้าปริวรรตเดิมทั้งหมด ${count} หน้าของเอกสาร ${doc.document_code}`);
+        return jsonResponse(200, { data: { cleared_count: count } });
       }
 
       if (method === "POST" && sub === "pages") {
