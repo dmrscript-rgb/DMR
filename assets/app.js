@@ -147,8 +147,17 @@
     imageTall: false,
     imageRotate: 0,
     activeSearchQuery: "",
-    lastFocusedTextarea: null
+    lastFocusedTextarea: null,
+    autoSaveEnabled: true,
+    autoSaveTimer: null,
+    autoSaveTickTimer: null,
+    autoSaveDeadline: 0,
+    autoSaveInFlight: false,
+    autoSaveDirty: false,
+    autoSaveLastHash: ""
   };
+
+  const AUTO_SAVE_IDLE_MS = 10000; // Auto-save after 10 seconds of typing inactivity
 
   // --- Utilities ---
   function esc(str) {
@@ -327,6 +336,7 @@
   }
 
   function switchView(viewName) {
+    if (viewName !== "detail") clearAutoSaveTimers();
     state.view = viewName;
     document.querySelectorAll(".view").forEach((v) => v.classList.add("hidden"));
     const target = document.getElementById(`view-${viewName}`);
@@ -1279,6 +1289,7 @@
     targetEl.innerHTML = renderLineWithHighlights(text, nextHighlights);
     targetEl.focus();
     setSelectionOffsetsInElement(targetEl, offsets.start, offsets.end);
+    scheduleAutoSave();
   }
 
   function applyBoldToSelection() {
@@ -1311,6 +1322,7 @@
     targetEl.innerHTML = renderLineWithHighlights(text, nextHighlights);
     targetEl.focus();
     setSelectionOffsetsInElement(targetEl, offsets.start, offsets.end);
+    scheduleAutoSave();
   }
 
   function shiftSpansOnInsertOrWrap(spans, start, end, openLen, closeLen, nextTextLen) {
@@ -1381,6 +1393,154 @@
     el.innerHTML = renderLineWithHighlights(nextText, nextHl);
     el.focus();
     setSelectionOffsetsInElement(el, nextCursorStart, nextCursorEnd);
+    scheduleAutoSave();
+  }
+
+  function clearAutoSaveTimers() {
+    if (state.autoSaveTimer) {
+      clearTimeout(state.autoSaveTimer);
+      state.autoSaveTimer = null;
+    }
+    if (state.autoSaveTickTimer) {
+      clearInterval(state.autoSaveTickTimer);
+      state.autoSaveTickTimer = null;
+    }
+    state.autoSaveDeadline = 0;
+  }
+
+  function updateAutoSaveBadge(kind, text) {
+    const el = document.getElementById("autoSaveStatusBadge");
+    if (!el) return;
+    el.className = `autosave-pill ${kind || ""}`.trim();
+    el.textContent = text;
+  }
+
+  function buildPageEditorPayload() {
+    syncAllEditableLinesToState();
+    syncFootnotesFromDOM();
+    const unifiedText = state.editorLines.join("\n").trim();
+    const customImg = (document.getElementById("pe_image_url_custom")?.value || "").trim();
+    const selectedImg = (document.getElementById("pe_image_url")?.value || "").trim();
+    const finalImageUrl = customImg || selectedImg;
+    const validFootnotes = state.editorFootnotes.filter((f) => (f.word || "").trim() || (f.note || "").trim());
+    const diplomaticTextVal = (document.getElementById("pe_diplomatic_text")?.value || "").trim() || null;
+
+    const payload = {
+      original_page_label: (document.getElementById("pe_label")?.value || "").trim(),
+      image_url: finalImageUrl,
+      page_order: Number(document.getElementById("pe_order")?.value) || 1,
+      font_family_hint: document.getElementById("pe_font")?.value || "pali-thai-serif",
+      diplomatic_text: diplomaticTextVal,
+      normalized_text: unifiedText,
+      line_guides: state.lineGuides,
+      line_highlights: state.lineHighlights,
+      footnotes: validFootnotes,
+      translation_notes: formatFootnotesPlainText(validFootnotes),
+      scripture_page: {
+        Section: (document.getElementById("pe_section")?.value || "").trim(),
+        Caption: (document.getElementById("pe_caption")?.value || "").trim()
+      }
+    };
+    return { payload, unifiedText };
+  }
+
+  function captureInitialAutoSaveHash() {
+    if (!document.getElementById("pageEditorForm")) return;
+    const { payload } = buildPageEditorPayload();
+    state.autoSaveLastHash = JSON.stringify(payload);
+    state.autoSaveDirty = false;
+  }
+
+  function scheduleAutoSave() {
+    if (state.pageMode !== "edit" || !isStaff() || !document.getElementById("pageEditorForm")) return;
+    state.autoSaveDirty = true;
+    if (!state.autoSaveEnabled) {
+      updateAutoSaveBadge("is-off", "Auto-Save ปิดอยู่ (ยังไม่ได้บันทึก)");
+      return;
+    }
+    clearAutoSaveTimers();
+    state.autoSaveDeadline = Date.now() + AUTO_SAVE_IDLE_MS;
+
+    const renderCountdown = () => {
+      if (!document.getElementById("pageEditorForm") || state.pageMode !== "edit") {
+        clearAutoSaveTimers();
+        return;
+      }
+      const remSec = Math.max(1, Math.ceil((state.autoSaveDeadline - Date.now()) / 1000));
+      updateAutoSaveBadge("is-pending", `⏳ บันทึกอัตโนมัติใน ${remSec} วิ...`);
+    };
+
+    renderCountdown();
+    state.autoSaveTickTimer = setInterval(renderCountdown, 1000);
+    state.autoSaveTimer = setTimeout(() => {
+      clearAutoSaveTimers();
+      runAutoSaveNow();
+    }, AUTO_SAVE_IDLE_MS);
+  }
+
+  async function runAutoSaveNow() {
+    if (!state.autoSaveEnabled || state.pageMode !== "edit" || !isStaff() || !document.getElementById("pageEditorForm")) {
+      return;
+    }
+    if (state.autoSaveInFlight) {
+      state.autoSaveDirty = true;
+      return;
+    }
+    const { payload, unifiedText } = buildPageEditorPayload();
+    if (!unifiedText || !payload.original_page_label) {
+      updateAutoSaveBadge("is-idle", "Auto-Save พร้อม (พิมพ์ข้อความก่อน)");
+      return;
+    }
+
+    const snap = JSON.stringify(payload);
+    if (snap === state.autoSaveLastHash) {
+      state.autoSaveDirty = false;
+      updateAutoSaveBadge("is-saved", "✓ ข้อมูลล่าสุดถูกบันทึกแล้ว");
+      return;
+    }
+
+    state.autoSaveInFlight = true;
+    state.autoSaveDirty = false;
+    updateAutoSaveBadge("is-saving", "☁️ กำลังบันทึกอัตโนมัติ...");
+
+    try {
+      let savedPage = null;
+      if (state.isCreatingNewPage) {
+        const createBody = { ...payload, status: "in_progress" };
+        const res = await api.request("POST", `/documents/${state.activeDoc.id}/pages`, { body: createBody });
+        savedPage = res.data;
+        if (savedPage && state.activeDoc) {
+          state.activeDoc.pages = state.activeDoc.pages || [];
+          state.activeDoc.pages.push(savedPage);
+          state.isCreatingNewPage = false;
+          state.activePageId = String(savedPage.id);
+          renderPagesSidebar();
+        }
+      } else {
+        const cur = getActivePage();
+        if (!cur) return;
+        const prevStatus = cur.status;
+        const res = await api.request("PUT", `/pages/${cur.id}`, { body: payload });
+        savedPage = res.data;
+        if (savedPage) {
+          Object.assign(cur, savedPage);
+          if (cur.status !== prevStatus) {
+            renderPagesSidebar();
+          }
+        }
+      }
+      state.autoSaveLastHash = snap;
+      const timeStr = new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      updateAutoSaveBadge("is-saved", `✓ บันทึกอัตโนมัติแล้ว (${timeStr})`);
+    } catch (err) {
+      updateAutoSaveBadge("is-error", "⚠ บันทึกอัตโนมัติไม่สำเร็จ — กรุณากดบันทึกเอง");
+      toast(`Auto-Save ไม่สำเร็จ: ${err.message}`, "error");
+    } finally {
+      state.autoSaveInFlight = false;
+      if (state.autoSaveDirty && state.autoSaveEnabled && state.pageMode === "edit") {
+        scheduleAutoSave();
+      }
+    }
   }
 
   function renderPhilologyLegendHtml(compact = false) {
@@ -1805,8 +1965,10 @@
     if (state.pageMode === "edit" && isStaff()) {
       renderPageEditorForm(page);
     } else if (state.pageMode === "revisions" && isStaff()) {
+      clearAutoSaveTimers();
       await renderPageRevisions(page);
     } else {
+      clearAutoSaveTimers();
       renderPageReader(page);
     }
   }
@@ -1992,6 +2154,7 @@
     const font = document.getElementById("pe_font")?.value || "pali-thai-serif";
     renderEditorLineRows(font);
     setActiveLine(prevIdx, true, leftWithSep.length);
+    scheduleAutoSave();
     toast(`รวมบรรทัดที่ ${targetIdx + 1} เข้ากับบรรทัดที่ ${prevIdx + 1} แล้ว`, "success");
   }
 
@@ -2074,6 +2237,7 @@
         const { text, highlights } = extractLineDataFromEditable(el);
         state.editorLines[i] = text;
         state.lineHighlights[i] = highlights;
+        scheduleAutoSave();
       });
       el.addEventListener("paste", (e) => {
         e.preventDefault();
@@ -2089,6 +2253,7 @@
           el.innerHTML = renderLineWithHighlights(nextText, cur.highlights);
           setSelectionOffsetsInElement(el, off.start + plain.length);
         }
+        scheduleAutoSave();
       });
       el.addEventListener("focus", () => {
         const i = Number(el.dataset.lineIdx);
@@ -2125,6 +2290,7 @@
           const font = document.getElementById("pe_font")?.value || selectedFont;
           renderEditorLineRows(font);
           setActiveLine(i + 1, true, 0);
+          scheduleAutoSave();
         } else if (e.key === "Backspace" && i > 0) {
           const off = getSelectionOffsetsInElement(el);
           if (off && off.start === 0 && off.end === 0) {
@@ -2142,6 +2308,7 @@
             const font = document.getElementById("pe_font")?.value || selectedFont;
             renderEditorLineRows(font);
             setActiveLine(i - 1, true, prevLen);
+            scheduleAutoSave();
           }
         } else if (e.key === "ArrowUp" && i > 0) {
           const off = getSelectionOffsetsInElement(el);
@@ -2213,6 +2380,12 @@
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;flex-wrap:wrap;gap:0.5rem;">
             <h3 style="margin:0;">${isNew ? "เพิ่มหน้าปริวรรตใหม่" : `ปริวรรตหน้า: ${esc(page.original_page_label)}`}</h3>
             <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap;">
+              <div class="autosave-bar">
+                <label class="muted" style="cursor:pointer;font-size:0.78rem;display:inline-flex;align-items:center;gap:0.25rem;" title="บันทึกข้อมูลอัตโนมัติเมื่อหยุดพิมพ์เกิน 10 วินาที">
+                  <input type="checkbox" id="chkAutoSave" ${state.autoSaveEnabled ? "checked" : ""} /> Auto-Save (10 วิ)
+                </label>
+                <span id="autoSaveStatusBadge" class="autosave-pill ${state.autoSaveEnabled ? "is-idle" : "is-off"}">${state.autoSaveEnabled ? "✓ Auto-Save พร้อม (10 วิ)" : "Auto-Save ปิดอยู่"}</span>
+              </div>
               ${currentImageUrl ? `<label class="muted" style="cursor:pointer;"><input type="checkbox" id="chkShowImage" ${state.showImagePane ? "checked" : ""}/> แสดงภาพใบลาน</label>` : ""}
               ${!isNew ? statusBadge(page.status) : `<span class="status-pill status-in_progress">หน้าใหม่</span>`}
             </div>
@@ -2399,6 +2572,10 @@
     renderEditorLineRows(selectedFont);
     renderFootnotesEditorRows();
     bindGuideDrag();
+    if (!preserveLines) {
+      clearAutoSaveTimers();
+      captureInitialAutoSaveHash();
+    }
   }
 
   // --- Export Microsoft Word (.doc) & Print Booklet Engine ---
@@ -4276,6 +4453,7 @@
       // Select page (with on-demand Scripture API Contents loading)
       const pageSel = e.target.closest("[data-select-page]");
       if (pageSel && !pageSel.disabled) {
+        clearAutoSaveTimers();
         state.isCreatingNewPage = false;
         state.activePageId = pageSel.dataset.selectPage;
         state.imageZoom = 100;
@@ -4320,6 +4498,7 @@
           ta.value = converted;
           ta.focus();
         }
+        scheduleAutoSave();
         toast("แปลงเป็นอักษรธรรมล้านนาเรียบร้อย — สามารถตรวจเกลาเพิ่มเติมในช่องนี้แล้วกดบันทึกได้เลยครับ", "success");
         return;
       }
@@ -4327,6 +4506,7 @@
         state.editorDiplomaticText = "";
         const ta = document.getElementById("pe_diplomatic_text");
         if (ta) ta.value = "";
+        scheduleAutoSave();
         toast("ล้างช่องอักษรพื้นถิ่นแล้ว", "info");
         return;
       }
@@ -4341,6 +4521,7 @@
           state.editorDiplomaticText = ta.value;
           ta.focus();
           ta.setSelectionRange(s + ch.length, s + ch.length);
+          scheduleAutoSave();
         }
         return;
       }
@@ -4363,6 +4544,7 @@
       }
       // Cancel new page
       if (e.target.id === "btnCancelNewPage") {
+        clearAutoSaveTimers();
         state.isCreatingNewPage = false;
         state.pageMode = "read";
         renderPagesSidebar();
@@ -4373,6 +4555,7 @@
       if (e.target.id === "btnDeletePage") {
         const p = getActivePage();
         if (!p || !confirm(`ยืนยันลบหน้า "${p.original_page_label}"?`)) return;
+        clearAutoSaveTimers();
         try {
           await api.request("DELETE", `/pages/${p.id}`);
           toast("ลบหน้าปริวรรตแล้ว", "success");
@@ -4426,6 +4609,7 @@
           state.lineHighlights[i] = [];
           el.innerHTML = renderLineWithHighlights(cur.text, []);
           el.focus();
+          scheduleAutoSave();
           toast(`ล้างรูปแบบและไฮไลท์ทั้งหมดในบรรทัดที่ ${i + 1} แล้ว`, "info");
         }
         return;
@@ -4449,6 +4633,7 @@
       }
       if (e.target.id === "pe_diplomatic_text") {
         state.editorDiplomaticText = e.target.value;
+        scheduleAutoSave();
         return;
       }
       if (e.target.matches("#footnotesEditorList input[data-fn-field]")) {
@@ -4456,6 +4641,11 @@
         const filled = state.editorFootnotes.filter((f) => f.word || f.note).length;
         const badge = document.getElementById("footnotesCountBadge");
         if (badge) badge.textContent = `กรอกแล้ว ${filled} / ${state.editorFootnotes.length} ช่อง (เพิ่มได้ไม่จำกัด)`;
+        scheduleAutoSave();
+        return;
+      }
+      if (e.target.closest("#pageEditorForm")) {
+        scheduleAutoSave();
       }
     });
 
@@ -4516,10 +4706,23 @@
       } else if (e.target.id === "chkNotes") {
         state.showNotes = e.target.checked;
         renderTranscriptionPanel();
+      } else if (e.target.id === "chkAutoSave") {
+        state.autoSaveEnabled = e.target.checked;
+        if (state.autoSaveEnabled) {
+          if (state.autoSaveDirty) {
+            scheduleAutoSave();
+          } else {
+            updateAutoSaveBadge("is-idle", "✓ Auto-Save พร้อม (10 วิ)");
+          }
+        } else {
+          clearAutoSaveTimers();
+          updateAutoSaveBadge("is-off", "Auto-Save ปิดอยู่");
+        }
       } else if (e.target.id === "pe_font") {
         document.querySelectorAll(".trans-line-input").forEach((el) => {
           el.className = `trans-line-input trans-line-editable font-${e.target.value}`;
         });
+        scheduleAutoSave();
       } else if (e.target.id === "pe_image_url") {
         const cur = getActivePage();
         if (cur && !state.isCreatingNewPage) {
@@ -4537,41 +4740,16 @@
     document.getElementById("view-detail").addEventListener("submit", async (e) => {
       if (e.target.id !== "pageEditorForm") return;
       e.preventDefault();
-      syncAllEditableLinesToState();
-      syncFootnotesFromDOM();
+      clearAutoSaveTimers();
       const submitter = e.submitter;
       const intent = submitter ? submitter.dataset.submitIntent : "save";
 
-      const unifiedText = state.editorLines.join("\n").trim();
+      const { payload, unifiedText } = buildPageEditorPayload();
       if (!unifiedText) {
         toast("กรุณาพิมพ์ข้อความปริวรรตอย่างน้อย 1 บรรทัด", "error");
         setActiveLine(0, true);
         return;
       }
-
-      const customImg = (document.getElementById("pe_image_url_custom")?.value || "").trim();
-      const selectedImg = (document.getElementById("pe_image_url")?.value || "").trim();
-      const finalImageUrl = customImg || selectedImg;
-      const validFootnotes = state.editorFootnotes.filter((f) => (f.word || "").trim() || (f.note || "").trim());
-
-      const diplomaticTextVal = (document.getElementById("pe_diplomatic_text")?.value || "").trim() || null;
-
-      const payload = {
-        original_page_label: document.getElementById("pe_label").value,
-        image_url: finalImageUrl,
-        page_order: Number(document.getElementById("pe_order").value) || 1,
-        font_family_hint: document.getElementById("pe_font").value,
-        diplomatic_text: diplomaticTextVal,
-        normalized_text: unifiedText,
-        line_guides: state.lineGuides,
-        line_highlights: state.lineHighlights,
-        footnotes: validFootnotes,
-        translation_notes: formatFootnotesPlainText(validFootnotes),
-        scripture_page: {
-          Section: (document.getElementById("pe_section")?.value || "").trim(),
-          Caption: (document.getElementById("pe_caption")?.value || "").trim()
-        }
-      };
 
       try {
         let savedPage;

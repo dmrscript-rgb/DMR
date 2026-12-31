@@ -1961,6 +1961,58 @@ mark.fmt-bold strong {
   letter-spacing: 0.01em;
 }
 
+/* Auto-Save Status Pill */
+.autosave-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.autosave-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.16rem 0.58rem;
+  border-radius: 99px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  color: var(--muted);
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+
+.autosave-pill.is-pending {
+  background: #fef9e7;
+  border-color: #e6c667;
+  color: #8a5a00;
+}
+
+.autosave-pill.is-saving {
+  background: #e8f3ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.autosave-pill.is-saved {
+  background: #eaf7ee;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.autosave-pill.is-error {
+  background: #fdecec;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.autosave-pill.is-off {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #64748b;
+}
+
 .trans-line-actions {
   display: flex;
   align-items: center;
